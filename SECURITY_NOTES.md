@@ -1,0 +1,78 @@
+# Security audit & hardening
+
+## Result
+
+The archive does **not** contain a RAT. The original tree, the rebuilt sources and
+the shipped `NIGHTFALL.exe` were checked for remote-access behaviour; nothing was
+found.
+
+Checked and ruled out:
+
+* no Discord/Telegram webhooks, C2 domains, paste sites or raw-IP callbacks
+* no HTTP or socket library in the import table (`WS2_32`, `WSOCK32`, `WININET`,
+  `WINHTTP`, `URLMON` are absent — verified with `dumpbin /imports`)
+* no persistence (Run keys, scheduled tasks, startup folder, services)
+* no browser, cookie, credential, clipboard or keystroke access
+* no injection into other processes, no remote thread creation, no `LoadLibrary`
+  of a dropped module
+* no embedded/second-stage PE files in the source tree
+* no MSBuild pre/post-build events, no script or DLL payloads
+* no NTFS alternate data streams in the package
+
+The two network entry points in the original source were already stubbed
+(`c_avatar_3d_api::http_get` returns an empty buffer and the mesh downloader
+returns `false`). They remain disabled.
+
+## Hardening applied in this build
+
+1. **Direct syscalls for process memory.** `Luck_ReadVirtualMemory` and
+   `Luck_WriteVirtualMemory` are hand-written syscall stubs in
+   `src/memory/luck.asm`; the hot paths do not go through `ReadProcessMemory` /
+   `WriteProcessMemory`.
+2. **Removed the dead arbitrary-host follower.** The mesh downloader no longer
+   parses a `location` / `url` field from a response and requests it.
+3. **Least-privilege process handle.** `PROCESS_ALL_ACCESS` was replaced with
+   `PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION |
+   PROCESS_QUERY_INFORMATION`.
+4. **No networking imports.** The produced binary links no socket or HTTP
+   library. The Deepwoken module adds no network code.
+5. **Distribution cleanup.** `.vs`, `build/`, the old intermediate directory and
+   the machine-specific `claudeai.vcxproj.user` are excluded.
+
+## Deepwoken module audit
+
+* Reads only `Workspace`, `Workspace.Live`, `Workspace.Thrown`,
+  `Workspace.Destructibles`, the local character/Humanoid and the camera.
+* Automation is keyboard/mouse `SendInput` plus repeated local
+  HumanoidRootPart position writes for teleports.
+* No Lua, no `RemoteEvent` / `RemoteFunction`, no bytecode, no script injection.
+* No file drops, no registry writes, no scheduled tasks.
+* Workspace scans are bounded (per-entity read budgets, 100 ms cadence) and stop
+  when Deepwoken is not the detected place.
+
+## Anti-cheat posture (honest version)
+
+The "Byfron posture" is external + syscall reads + minimal handle rights. There
+is no magic bypass here: nothing is injected, so there is no module for Hyperion
+to scan, and no executor for Deepwoken's server checks to fingerprint. That is
+the whole advantage.
+
+Deepwoken itself still validates movement and combat on the server. **Input-Only
+Mode** removes all writes from this module and leaves only humanised input.
+Teleport farming and mob pulling are explicitly labelled high-risk because they
+can be observed server-side. Use them only where you accept that risk.
+
+## Scan note
+
+A Microsoft Defender custom scan of the build output completed with no detection
+for `NIGHTFALL.exe`. Historical detections of the original base archive remain in
+the machine's Defender history; those are heuristic detections of an external
+game-memory tool, not evidence of a payload.
+
+## Hash
+
+SHA-256 of `NIGHTFALL.exe`:
+
+```
+D6A5A0EAB438AF67A03D8180CA18CB4109E72CA13CB6BD777AFD43A3CB8FC505
+```

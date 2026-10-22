@@ -1,0 +1,21 @@
+# Visual Studio / MSBuild artifacts
+.vs/
+build/
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
+*.pdb
+*.obj
+*.tlog
+*.log
+
+# Local release archives
+*.zip
+
+# OS junk
+Thumbs.db
+desktop.ini
+.DS_Store

@@ -1,0 +1,1471 @@
+#define IMGUI_DEFINE_MATH_OPERATORS
+
+#include "deepwoken.h"
+#include "parry_db.h"
+
+#include <windows.h>
+#include <imgui/imgui.h>
+#include <imgui/imgui_internal.h>
+#include <imgui/addons/imgui_addons.h>
+
+#include <settings.h>
+#include <cache/cache.h>
+#include <game/game.h>
+#include <memory/memory.h>
+#include <Offsets/Offsets.hpp>
+#include <menu/menu.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+namespace
+{
+	using clock_t_ = std::chrono::steady_clock;
+
+	std::uint64_t now_ms()
+	{
+		return static_cast<std::uint64_t>(
+			std::chrono::duration_cast<std::chrono::milliseconds>(
+				clock_t_::now().time_since_epoch()).count());
+	}
+
+	void sleep_ms(int ms)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+	}
+
+	int random_int(int min, int max)
+	{
+		if (max <= min)
+			return min;
+		return min + (std::rand() % (max - min + 1));
+	}
+
+	float random_float(float min, float max)
+	{
+		if (max <= min)
+			return min;
+		const float t = static_cast<float>(std::rand() % 10000) / 10000.f;
+		return min + (max - min) * t;
+	}
+
+	std::string lower_copy(std::string value)
+	{
+		std::transform(value.begin(), value.end(), value.begin(),
+			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		return value;
+	}
+
+	std::string display_name_from(const std::string& raw)
+	{
+		if (raw.empty())
+			return "unknown";
+		std::size_t start = 0;
+		while (start < raw.size() && (raw[start] == '.' || raw[start] == ' '))
+			++start;
+		if (start >= raw.size())
+			return raw;
+		return raw.substr(start);
+	}
+
+	// -----------------------------------------------------------------
+	// input
+	// -----------------------------------------------------------------
+	void tap_vk(int vk, int hold_ms = 18)
+	{
+		INPUT input{};
+		input.type = INPUT_KEYBOARD;
+		input.ki.wVk = static_cast<WORD>(vk);
+		input.ki.wScan = static_cast<WORD>(MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC));
+		input.ki.dwFlags = 0;
+		SendInput(1, &input, sizeof(INPUT));
+
+		sleep_ms(hold_ms);
+
+		input.ki.dwFlags = KEYEVENTF_KEYUP;
+		SendInput(1, &input, sizeof(INPUT));
+	}
+
+	void click_left(int hold_ms = 18)
+	{
+		INPUT input{};
+		input.type = INPUT_MOUSE;
+		input.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+		SendInput(1, &input, sizeof(INPUT));
+
+		sleep_ms(hold_ms);
+
+		input.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+		SendInput(1, &input, sizeof(INPUT));
+	}
+
+	HWND g_roblox_window = nullptr;
+	std::uint64_t g_last_window_lookup = 0;
+
+	bool focused()
+	{
+		const std::uint64_t now = now_ms();
+		if (!g_roblox_window || now - g_last_window_lookup > 2000)
+		{
+			g_roblox_window = game::get_roblox_window();
+			g_last_window_lookup = now;
+		}
+
+		const HWND foreground = GetForegroundWindow();
+		if (!foreground)
+			return false;
+
+		if (g_roblox_window && foreground == g_roblox_window)
+			return true;
+
+		DWORD pid = 0;
+		GetWindowThreadProcessId(foreground, &pid);
+		return pid != 0 && pid == memory->get_process_id();
+	}
+
+	bool input_allowed()
+	{
+		if (Menu::m_bMenuVisible)
+			return false;
+		if (!settings::deepwoken::require_foreground)
+			return true;
+		return focused();
+	}
+
+	// -----------------------------------------------------------------
+	// workspace helpers
+	// -----------------------------------------------------------------
+	struct primitive_data_t
+	{
+		std::uintptr_t primitive{ 0 };
+		math::vector3 position{};
+		math::vector3 size{};
+	};
+
+	bool read_primitive(const rbx::instance_t& instance, primitive_data_t& out)
+	{
+		if (!instance.address)
+			return false;
+
+		out.primitive = memory->read<std::uintptr_t>(instance.address + Offsets::BasePart::Primitive);
+		if (!out.primitive)
+			return false;
+
+		out.position = memory->read<math::vector3>(out.primitive + Offsets::Primitive::Position);
+		out.size = memory->read<math::vector3>(out.primitive + Offsets::Primitive::Size);
+
+		if (!std::isfinite(out.position.x) || !std::isfinite(out.position.y) || !std::isfinite(out.position.z))
+			return false;
+		if (!std::isfinite(out.size.x) || !std::isfinite(out.size.y) || !std::isfinite(out.size.z))
+			return false;
+
+		// Reject obviously invalid transforms.
+		if (std::fabs(out.position.x) > 1.0e6f || std::fabs(out.position.y) > 1.0e6f || std::fabs(out.position.z) > 1.0e6f)
+			return false;
+
+		return true;
+	}
+
+	void merge_bounds(deepwoken::box_t& bounds, const math::vector3& position, const math::vector3& size)
+	{
+		const math::vector3 half{ size.x * 0.5f, size.y * 0.5f, size.z * 0.5f };
+		const math::vector3 min{ position.x - half.x, position.y - half.y, position.z - half.z };
+		const math::vector3 max{ position.x + half.x, position.y + half.y, position.z + half.z };
+
+		if (!bounds.valid)
+		{
+			bounds.min = min;
+			bounds.max = max;
+			bounds.valid = true;
+			return;
+		}
+
+		bounds.min.x = (std::min)(bounds.min.x, min.x);
+		bounds.min.y = (std::min)(bounds.min.y, min.y);
+		bounds.min.z = (std::min)(bounds.min.z, min.z);
+		bounds.max.x = (std::max)(bounds.max.x, max.x);
+		bounds.max.y = (std::max)(bounds.max.y, max.y);
+		bounds.max.z = (std::max)(bounds.max.z, max.z);
+	}
+
+	deepwoken::box_t compute_bounds(const rbx::instance_t& root, int max_depth = 2)
+	{
+		deepwoken::box_t bounds{};
+		int budget = 192;
+
+		std::function<void(const rbx::instance_t&, int)> walk =
+			[&](const rbx::instance_t& instance, int depth)
+		{
+			if (budget <= 0)
+				return;
+
+			const std::vector<rbx::instance_t> children = instance.get_children<rbx::instance_t>();
+			int visited = 0;
+			for (const rbx::instance_t& child : children)
+			{
+				if (budget <= 0 || ++visited > 96)
+					break;
+
+				--budget;
+
+				primitive_data_t primitive{};
+				if (read_primitive(child, primitive) && primitive.size.length() > 0.001f)
+				{
+					merge_bounds(bounds, primitive.position, primitive.size);
+				}
+				else if (depth > 0)
+				{
+					walk(child, depth - 1);
+				}
+			}
+		};
+
+		if (root.address)
+			walk(root, max_depth);
+
+		return bounds;
+	}
+
+	bool find_any_position(const rbx::instance_t& root, math::vector3& out, int max_depth = 2)
+	{
+		int budget = 96;
+
+		std::function<bool(const rbx::instance_t&, int)> walk =
+			[&](const rbx::instance_t& instance, int depth) -> bool
+		{
+			if (budget <= 0)
+				return false;
+
+			const std::vector<rbx::instance_t> children = instance.get_children<rbx::instance_t>();
+			int visited = 0;
+			for (const rbx::instance_t& child : children)
+			{
+				if (budget <= 0 || ++visited > 64)
+					break;
+
+				--budget;
+
+				primitive_data_t primitive{};
+				if (read_primitive(child, primitive))
+				{
+					out = primitive.position;
+					return true;
+				}
+				if (depth > 0 && walk(child, depth - 1))
+					return true;
+			}
+			return false;
+		};
+
+		return root.address ? walk(root, max_depth) : false;
+	}
+
+	bool local_state(math::vector3& position, float& health, float& max_health)
+	{
+		{
+			std::lock_guard<std::mutex> lock(cache::mtx);
+			const cache::entity_t& local = cache::cached_local_player;
+			const auto it = local.parts.find("HumanoidRootPart");
+			if (it != local.parts.end() && it->second.address)
+			{
+				const primitive_data_t primitive = [&]
+				{
+					primitive_data_t data{};
+					read_primitive(it->second, data);
+					return data;
+				}();
+
+				if (primitive.primitive)
+				{
+					position = primitive.position;
+					health = local.health;
+					max_health = local.max_health;
+					return true;
+				}
+			}
+		}
+
+		if (game::local_character.address)
+		{
+			const rbx::instance_t hrp = game::local_character.find_first_child("HumanoidRootPart");
+			primitive_data_t primitive{};
+			if (hrp.address && read_primitive(hrp, primitive))
+			{
+				position = primitive.position;
+				health = 0.f;
+				max_health = 0.f;
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	std::uint64_t local_hrp_address()
+	{
+		std::lock_guard<std::mutex> lock(cache::mtx);
+		const auto it = cache::cached_local_player.parts.find("HumanoidRootPart");
+		if (it != cache::cached_local_player.parts.end())
+			return it->second.address;
+		return 0;
+	}
+
+	void write_velocity_zero(std::uintptr_t primitive)
+	{
+		if (!primitive)
+			return;
+
+		const math::vector3 zero{ 0.f, 0.f, 0.f };
+		memory->write<math::vector3>(primitive + Offsets::Primitive::AssemblyLinearVelocity, zero);
+		memory->write<math::vector3>(primitive + Offsets::Primitive::AssemblyAngularVelocity, zero);
+	}
+
+	void teleport_primitive(std::uintptr_t primitive, const math::vector3& target)
+	{
+		if (!primitive)
+			return;
+
+		// Repetition mirrors the write loop used by the LT2 support module: the
+		// replication layer overwrites a single write, so nudge it a few times.
+		for (int i = 0; i < 96; ++i)
+		{
+			memory->write<math::vector3>(primitive + Offsets::Primitive::Position, target);
+			write_velocity_zero(primitive);
+		}
+	}
+
+	void teleport_local(const math::vector3& target)
+	{
+		const std::uint64_t hrp = local_hrp_address();
+		if (!hrp)
+			return;
+
+		const std::uintptr_t primitive = memory->read<std::uintptr_t>(hrp + Offsets::BasePart::Primitive);
+		teleport_primitive(primitive, target);
+	}
+
+	bool camera_forward(math::vector3& forward)
+	{
+		if (!game::camera)
+			return false;
+
+		const math::matrix3 rotation = memory->read<math::matrix3>(game::camera + Offsets::Camera::Rotation);
+		forward = rotation.forward();
+		forward.y = 0.f;
+		const float length = forward.length();
+		if (length < 0.001f)
+			return false;
+
+		forward.x /= length;
+		forward.z /= length;
+		forward.y = 0.f;
+		return true;
+	}
+
+	// -----------------------------------------------------------------
+	// state
+	// -----------------------------------------------------------------
+	std::mutex g_snapshot_mtx;
+	deepwoken::snapshot_t g_snapshot{};
+
+	std::unordered_map<std::uint64_t, std::uint64_t> g_seen_live;
+	bool g_live_initialized = false;
+
+	struct pending_t
+	{
+		int vk{ 0 };
+		std::uint64_t due{ 0 };
+	};
+	std::vector<pending_t> g_pending{};
+
+	std::uint64_t g_last_parry = 0;
+	std::uint64_t g_last_dodge = 0;
+	std::uint64_t g_last_attack = 0;
+	std::uint64_t g_last_farm_tp = 0;
+	std::uint64_t g_last_bring = 0;
+	std::uint64_t g_next_loot_try = 0;
+
+	std::unordered_map<std::uint64_t, std::uint64_t> g_loot_cooldown{};
+
+	struct interact_state_t
+	{
+		std::uint64_t instance{ 0 };
+		std::uint64_t at{ 0 };
+		int remaining{ 0 };
+	};
+	interact_state_t g_interact{};
+
+	void queue_action(int vk, int delay_ms)
+	{
+		const std::uint64_t due = now_ms() + static_cast<std::uint64_t>((std::max)(0, delay_ms));
+		for (pending_t& pending : g_pending)
+		{
+			if (pending.vk == vk)
+			{
+				pending.due = due;
+				return;
+			}
+		}
+		g_pending.push_back({ vk, due });
+	}
+
+	bool is_cue_name(const std::string& lower_name)
+	{
+		if (lower_name == "spikestabeff" || lower_name == "hittendril")
+			return true;
+
+		// Attack / effect objects that get replicated into Workspace.Live.
+		// Mob models are excluded before this is called.
+		static const char* kCueTokens[] = {
+			"slash", "swing", "strike", "cast", "charge", "telegraph",
+			"windup", "clash", "hitbox", "attackeff", "hiteff", "effect",
+			"tendril", "spike"
+		};
+
+		for (const char* token : kCueTokens)
+		{
+			if (lower_name.find(token) != std::string::npos)
+				return true;
+		}
+
+		// Short suffix style names used by Deepwoken: XxxEff / XxxHit.
+		if (lower_name.size() > 3)
+		{
+			const std::string suffix = lower_name.substr(lower_name.size() - 3);
+			if (suffix == "eff" || suffix == "hit")
+				return true;
+		}
+
+		return false;
+	}
+
+	void react_to_cue(const std::string& name, const math::vector3& position, const deepwoken::snapshot_t& s)
+	{
+		if (!settings::deepwoken::cue_reactions)
+			return;
+		if (!settings::deepwoken::auto_parry && !settings::deepwoken::auto_dodge)
+			return;
+
+		const std::string lower_name = lower_copy(name);
+
+		if (s.local_valid)
+		{
+			const float distance = position.distance(s.local_position);
+			if (distance > settings::deepwoken::combat_range)
+				return;
+		}
+
+		const int jitter = settings::deepwoken::legit_mode
+			? random_int(0, (std::max)(1, settings::deepwoken::parry_jitter_ms))
+			: 0;
+
+		if (lower_name.find("tendril") != std::string::npos)
+		{
+			if (settings::deepwoken::auto_dodge)
+			{
+				// The reference script waits ~0.585 s for HitTendril before dodging.
+				const int delay = settings::deepwoken::legit_mode ? (490 + jitter) : 585;
+				queue_action(VK_SPACE, delay);
+			}
+			return;
+		}
+
+		if (lower_name.find("spikestab") != std::string::npos)
+		{
+			if (settings::deepwoken::auto_parry)
+			{
+				// ... and ~0.6 s for the chaser SpikeStabEff before parrying.
+				const int delay = settings::deepwoken::legit_mode ? (505 + jitter) : 600;
+				queue_action('F', delay);
+			}
+			return;
+		}
+
+		if (settings::deepwoken::auto_parry)
+			queue_action('F', settings::deepwoken::parry_delay_ms + jitter);
+
+		if (settings::deepwoken::auto_dodge && random_int(0, 3) == 0)
+			queue_action(VK_SPACE, settings::deepwoken::dodge_delay_ms + jitter);
+	}
+
+	void process_live_cues(const deepwoken::snapshot_t& s, const std::vector<rbx::instance_t>& live_children)
+	{
+		std::unordered_map<std::uint64_t, std::uint64_t> next_seen;
+		next_seen.reserve(live_children.size() * 2 + 8);
+
+		for (const rbx::instance_t& child : live_children)
+		{
+			if (!child.address)
+				continue;
+
+			next_seen.emplace(child.address, now_ms());
+
+			if (!g_live_initialized)
+				continue;
+
+			if (g_seen_live.find(child.address) != g_seen_live.end())
+				continue;
+
+			// Mobs are character models; only non-character children are cues.
+			if (child.find_first_child("Humanoid").address)
+				continue;
+
+			const std::string name = child.get_name();
+			if (name.empty() || name == "unknown")
+				continue;
+
+			const std::string lower_name = lower_copy(name);
+			if (!is_cue_name(lower_name))
+				continue;
+
+			math::vector3 position = s.local_position;
+			if (!find_any_position(child, position, 1) && !s.local_valid)
+				continue;
+
+			react_to_cue(name, position, s);
+		}
+
+		g_seen_live.swap(next_seen);
+		g_live_initialized = true;
+	}
+
+	deepwoken::entity_t* nearest_mob(deepwoken::snapshot_t& s, float max_distance, float& out_distance)
+	{
+		deepwoken::entity_t* best = nullptr;
+		float best_distance = max_distance;
+
+		for (deepwoken::entity_t& mob : s.mobs)
+		{
+			if (mob.distance < best_distance)
+			{
+				best_distance = mob.distance;
+				best = &mob;
+			}
+		}
+
+		out_distance = best ? best_distance : -1.f;
+		return best;
+	}
+
+	void run_loot_and_campfire(const deepwoken::snapshot_t& s)
+	{
+		const std::uint64_t now = now_ms();
+		if (now < g_next_loot_try)
+			return;
+
+		const deepwoken::entity_t* target = nullptr;
+		bool is_chest = false;
+
+		if (settings::deepwoken::auto_loot)
+		{
+			for (const deepwoken::entity_t& chest : s.chests)
+			{
+				if (chest.distance > settings::deepwoken::loot_range)
+					continue;
+				const auto it = g_loot_cooldown.find(chest.instance.address);
+				if (it != g_loot_cooldown.end() && it->second > now)
+					continue;
+
+				target = &chest;
+				is_chest = true;
+				break;
+			}
+		}
+
+		if (!target && settings::deepwoken::auto_campfire)
+		{
+			for (const deepwoken::entity_t& campfire : s.campfires)
+			{
+				if (campfire.distance > settings::deepwoken::loot_range)
+					continue;
+				const auto it = g_loot_cooldown.find(campfire.instance.address);
+				if (it != g_loot_cooldown.end() && it->second > now)
+					continue;
+
+				target = &campfire;
+				is_chest = false;
+				break;
+			}
+		}
+
+		if (!target)
+			return;
+
+		// Input-only mode cannot move to the chest; only interact if it is in reach.
+		if (settings::deepwoken::input_only && target->distance > 9.f)
+			return;
+
+		// Don't yank the player away mid-fight.
+		if (!s.mobs.empty() && s.mobs.front().distance < 22.f)
+			return;
+
+		if (!settings::deepwoken::input_only)
+		{
+			math::vector3 destination = target->position;
+			destination.y += is_chest ? 2.8f : 2.2f;
+			teleport_local(destination);
+		}
+
+		g_interact.instance = target->instance.address;
+		g_interact.at = now + 260;
+		g_interact.remaining = (std::max)(1, settings::deepwoken::loot_presses);
+		g_next_loot_try = now + 1400;
+	}
+
+	void process_interact(const deepwoken::snapshot_t& s)
+	{
+		if (!g_interact.remaining)
+			return;
+
+		const std::uint64_t now = now_ms();
+		if (now < g_interact.at)
+			return;
+
+		if (!input_allowed())
+		{
+			g_interact.at = now + 150;
+			return;
+		}
+
+		tap_vk('E', 24);
+		--g_interact.remaining;
+		g_interact.at = now + 380 + random_int(0, settings::deepwoken::legit_mode ? 160 : 20);
+
+		if (g_interact.remaining <= 0)
+		{
+			g_loot_cooldown[g_interact.instance] = now + 30'000;
+			g_interact = {};
+		}
+	}
+
+	void run_combat(deepwoken::snapshot_t& s)
+	{
+		const std::uint64_t now = now_ms();
+		const bool allowed = input_allowed();
+
+		if (!allowed)
+			return;
+
+		float nearest_distance = -1.f;
+		deepwoken::entity_t* target = nearest_mob(s, settings::deepwoken::combat_range, nearest_distance);
+		(void)target;
+
+		// Rhythm fallback: tap parry at a fixed interval while a mob is close.
+		bool pending_parry = false;
+		for (const pending_t& pending : g_pending)
+		{
+			if (pending.vk == 'F')
+			{
+				pending_parry = true;
+				break;
+			}
+		}
+
+		if (settings::deepwoken::auto_parry && settings::deepwoken::spam_parry && !pending_parry && nearest_distance >= 0.f)
+		{
+			const int interval = settings::deepwoken::legit_mode
+				? settings::deepwoken::spam_interval_ms + random_int(-35, 45)
+				: settings::deepwoken::spam_interval_ms;
+
+			if (now - g_last_parry >= static_cast<std::uint64_t>((std::max)(80, interval)))
+			{
+				tap_vk('F', 16);
+				g_last_parry = now;
+			}
+		}
+
+		// Process queued cue reactions.
+		for (auto it = g_pending.begin(); it != g_pending.end();)
+		{
+			if (now >= it->due)
+			{
+				tap_vk(it->vk, 16);
+				if (it->vk == 'F')
+					g_last_parry = now;
+				else if (it->vk == VK_SPACE)
+					g_last_dodge = now;
+
+				it = g_pending.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+
+		if (g_pending.size() > 16)
+			g_pending.clear();
+
+		// Attack / farm.
+		const bool wants_attack = settings::deepwoken::auto_attack || settings::deepwoken::auto_farm;
+		if (wants_attack)
+		{
+			float attack_distance = -1.f;
+			deepwoken::entity_t* attack_target = nearest_mob(s, settings::deepwoken::attack_range, attack_distance);
+
+			if (attack_target && attack_distance >= 0.f)
+			{
+				const int interval = settings::deepwoken::legit_mode
+					? settings::deepwoken::attack_interval_ms + random_int(-20, 35)
+					: settings::deepwoken::attack_interval_ms;
+
+				if (now - g_last_attack >= static_cast<std::uint64_t>((std::max)(60, interval)))
+				{
+					click_left(14);
+					g_last_attack = now;
+				}
+			}
+		}
+
+		// Teleport farm.
+		if (settings::deepwoken::auto_farm && settings::deepwoken::farm_teleport && !settings::deepwoken::input_only)
+		{
+			const int interval = settings::deepwoken::legit_mode
+				? settings::deepwoken::farm_interval_ms + random_int(0, 90)
+				: settings::deepwoken::farm_interval_ms;
+
+			if (now - g_last_farm_tp >= static_cast<std::uint64_t>((std::max)(80, interval)))
+			{
+				float farm_distance = -1.f;
+				deepwoken::entity_t* farm_target = nearest_mob(s, settings::deepwoken::farm_range, farm_distance);
+				if (farm_target)
+				{
+					const rbx::instance_t hrp = farm_target->instance.find_first_child("HumanoidRootPart");
+					primitive_data_t primitive{};
+					if (hrp.address && read_primitive(hrp, primitive))
+					{
+						const math::vector3 mob_position = primitive.position;
+						math::vector3 destination = mob_position;
+						destination.y += 1.2f;
+
+						math::vector3 forward{};
+						if (camera_forward(forward))
+						{
+							const float distance = (std::max)(2.5f, settings::deepwoken::farm_offset);
+							destination.x -= forward.x * distance;
+							destination.z -= forward.z * distance;
+						}
+
+						teleport_local(destination);
+						g_last_farm_tp = now;
+					}
+				}
+			}
+		}
+	}
+
+	void run_bring_mobs(const deepwoken::snapshot_t& s)
+	{
+		if (!settings::deepwoken::bring_mobs || settings::deepwoken::input_only)
+			return;
+
+		const std::uint64_t now = now_ms();
+		if (now - g_last_bring < 350)
+			return;
+
+		g_last_bring = now;
+		if (!s.local_valid)
+			return;
+
+		int index = 0;
+		for (const deepwoken::entity_t& mob : s.mobs)
+		{
+			if (mob.distance > settings::deepwoken::bring_range)
+				continue;
+
+			const rbx::instance_t hrp = mob.instance.find_first_child("HumanoidRootPart");
+			primitive_data_t primitive{};
+			if (!hrp.address || !read_primitive(hrp, primitive))
+				continue;
+
+			const float angle = static_cast<float>(index) * 1.7f;
+			math::vector3 destination = s.local_position;
+			destination.x += std::cos(angle) * settings::deepwoken::bring_distance;
+			destination.z += std::sin(angle) * settings::deepwoken::bring_distance;
+			destination.y += 1.0f;
+
+			teleport_primitive(primitive.primitive, destination);
+			++index;
+			if (index >= 30)
+				break;
+		}
+	}
+
+	bool scan_workspace(deepwoken::snapshot_t& s)
+	{
+		s = {};
+		s.sequence = now_ms();
+
+		if (!game::workspace.address)
+			return false;
+
+		s.local_valid = local_state(s.local_position, s.local_health, s.local_max_health);
+
+		// --- mobs ---------------------------------------------------
+		const rbx::instance_t live = game::workspace.find_first_child("Live");
+		if (live.address)
+		{
+			const std::vector<rbx::instance_t> children = live.get_children<rbx::instance_t>();
+			process_live_cues(s, children);
+
+			for (const rbx::instance_t& child : children)
+			{
+				if (!child.address)
+					continue;
+				if (child.address == game::local_character.address)
+					continue;
+				if (child.address == game::local_player.address)
+					continue;
+
+				const std::string raw_name = child.get_name();
+				if (raw_name.empty() || raw_name == "unknown")
+					continue;
+
+				const std::string lowered = lower_copy(raw_name);
+				if (lowered.find("watcher") != std::string::npos)
+					continue;
+
+				const rbx::instance_t hrp = child.find_first_child("HumanoidRootPart");
+				if (!hrp.address)
+					continue;
+
+				primitive_data_t primitive{};
+				if (!read_primitive(hrp, primitive))
+					continue;
+
+				deepwoken::entity_t entity{};
+				entity.instance = child;
+				entity.name = display_name_from(raw_name);
+				entity.position = primitive.position;
+				if (settings::deepwoken::esp_mobs)
+					entity.bounds = compute_bounds(child, 2);
+
+				if (s.local_valid)
+					entity.distance = entity.position.distance(s.local_position);
+
+				const rbx::instance_t humanoid = child.find_first_child("Humanoid");
+				if (humanoid.address)
+				{
+					entity.has_humanoid = true;
+					entity.health = memory->read<float>(humanoid.address + Offsets::Humanoid::Health);
+					entity.max_health = memory->read<float>(humanoid.address + Offsets::Humanoid::MaxHealth);
+					if (!std::isfinite(entity.health) || entity.health < 0.f)
+						entity.health = 0.f;
+					if (!std::isfinite(entity.max_health) || entity.max_health < 0.f)
+						entity.max_health = 0.f;
+				}
+
+				s.mobs.push_back(std::move(entity));
+			}
+		}
+
+		// --- thrown props (chests) ----------------------------------
+		const rbx::instance_t thrown = game::workspace.find_first_child("Thrown");
+		if (thrown.address)
+		{
+			for (const rbx::instance_t& child : thrown.get_children<rbx::instance_t>())
+			{
+				if (!child.address)
+					continue;
+
+				const std::string raw_name = child.get_name();
+				const std::string lowered = lower_copy(raw_name);
+
+				const bool has_lid = child.find_first_child("Lid").address != 0;
+				const bool is_chest = has_lid
+					|| lowered.find("chest") != std::string::npos
+					|| lowered.find("crate") != std::string::npos
+					|| lowered.find("cache") != std::string::npos;
+				const bool is_campfire = lowered.find("campfire") != std::string::npos;
+
+				if (!is_chest && !is_campfire)
+					continue;
+
+				deepwoken::entity_t entity{};
+				entity.instance = child;
+				entity.name = display_name_from(raw_name);
+				if (settings::deepwoken::esp_chests || settings::deepwoken::esp_campfires)
+					entity.bounds = compute_bounds(child, 2);
+
+				if (entity.bounds.valid)
+				{
+					entity.position = {
+						(entity.bounds.min.x + entity.bounds.max.x) * 0.5f,
+						(entity.bounds.min.y + entity.bounds.max.y) * 0.5f,
+						(entity.bounds.min.z + entity.bounds.max.z) * 0.5f
+					};
+				}
+				else if (!find_any_position(child, entity.position, 2))
+				{
+					continue;
+				}
+
+				if (s.local_valid)
+					entity.distance = entity.position.distance(s.local_position);
+
+				if (is_campfire)
+					s.campfires.push_back(std::move(entity));
+				else
+					s.chests.push_back(std::move(entity));
+			}
+		}
+
+		// --- destructibles (campfires) ------------------------------
+		const rbx::instance_t destructibles = game::workspace.find_first_child("Destructibles");
+		if (destructibles.address)
+		{
+			for (const rbx::instance_t& child : destructibles.get_children<rbx::instance_t>())
+			{
+				if (!child.address)
+					continue;
+
+				const std::string raw_name = child.get_name();
+				if (lower_copy(raw_name).find("campfire") == std::string::npos)
+					continue;
+
+				deepwoken::entity_t entity{};
+				entity.instance = child;
+				entity.name = display_name_from(raw_name);
+				if (settings::deepwoken::esp_chests || settings::deepwoken::esp_campfires)
+					entity.bounds = compute_bounds(child, 2);
+
+				if (entity.bounds.valid)
+				{
+					entity.position = {
+						(entity.bounds.min.x + entity.bounds.max.x) * 0.5f,
+						(entity.bounds.min.y + entity.bounds.max.y) * 0.5f,
+						(entity.bounds.min.z + entity.bounds.max.z) * 0.5f
+					};
+				}
+				else if (!find_any_position(child, entity.position, 2))
+				{
+					continue;
+				}
+
+				if (s.local_valid)
+					entity.distance = entity.position.distance(s.local_position);
+
+				s.campfires.push_back(std::move(entity));
+			}
+		}
+
+		std::sort(s.mobs.begin(), s.mobs.end(), [](const deepwoken::entity_t& a, const deepwoken::entity_t& b)
+		{
+			return a.distance < b.distance;
+		});
+		std::sort(s.chests.begin(), s.chests.end(), [](const deepwoken::entity_t& a, const deepwoken::entity_t& b)
+		{
+			return a.distance < b.distance;
+		});
+		std::sort(s.campfires.begin(), s.campfires.end(), [](const deepwoken::entity_t& a, const deepwoken::entity_t& b)
+		{
+			return a.distance < b.distance;
+		});
+
+		return true;
+	}
+
+	void prune_loot_cooldowns()
+	{
+		const std::uint64_t now = now_ms();
+		for (auto it = g_loot_cooldown.begin(); it != g_loot_cooldown.end();)
+		{
+			if (it->second <= now)
+				it = g_loot_cooldown.erase(it);
+			else
+				++it;
+		}
+	}
+
+	void automation_tick(deepwoken::snapshot_t& s)
+	{
+		if (!settings::deepwoken::auto_parry
+			&& !settings::deepwoken::auto_dodge
+			&& !settings::deepwoken::auto_attack
+			&& !settings::deepwoken::auto_farm
+			&& !settings::deepwoken::auto_loot
+			&& !settings::deepwoken::auto_campfire
+			&& !settings::deepwoken::bring_mobs)
+		{
+			g_pending.clear();
+			return;
+		}
+
+		if (settings::deepwoken::panic_low_health
+			&& s.local_valid
+			&& s.local_max_health > 0.f
+			&& s.local_health > 0.f
+			&& (s.local_health / s.local_max_health) * 100.f <= settings::deepwoken::panic_health)
+		{
+			g_pending.clear();
+			return;
+		}
+
+		if (!input_allowed())
+		{
+			g_pending.clear();
+			return;
+		}
+
+		run_combat(s);
+		run_bring_mobs(s);
+		run_loot_and_campfire(s);
+		process_interact(s);
+		prune_loot_cooldowns();
+	}
+
+	// -----------------------------------------------------------------
+	// ESP helpers
+	// -----------------------------------------------------------------
+	ImU32 color_from(const float rgba[4], float alpha_multiplier = 1.f)
+	{
+		const float a = std::clamp(rgba[3] * alpha_multiplier, 0.f, 1.f);
+		return IM_COL32(
+			static_cast<int>(std::clamp(rgba[0], 0.f, 1.f) * 255.f),
+			static_cast<int>(std::clamp(rgba[1], 0.f, 1.f) * 255.f),
+			static_cast<int>(std::clamp(rgba[2], 0.f, 1.f) * 255.f),
+			static_cast<int>(a * 255.f));
+	}
+
+	bool project_bounds(const deepwoken::box_t& bounds,
+		const math::matrix4& view,
+		const math::vector2& dims,
+		ImVec2& out_min,
+		ImVec2& out_max)
+	{
+		if (!bounds.valid)
+			return false;
+
+		const math::vector3 corners[8] = {
+			{ bounds.min.x, bounds.min.y, bounds.min.z },
+			{ bounds.max.x, bounds.min.y, bounds.min.z },
+			{ bounds.min.x, bounds.max.y, bounds.min.z },
+			{ bounds.max.x, bounds.max.y, bounds.min.z },
+			{ bounds.min.x, bounds.min.y, bounds.max.z },
+			{ bounds.max.x, bounds.min.y, bounds.max.z },
+			{ bounds.min.x, bounds.max.y, bounds.max.z },
+			{ bounds.max.x, bounds.max.y, bounds.max.z },
+		};
+
+		float left = 1.0e9f, top = 1.0e9f, right = -1.0e9f, bottom = -1.0e9f;
+		int projected = 0;
+
+		for (const math::vector3& corner : corners)
+		{
+			math::vector2 screen{};
+			if (!game::visengine.world_to_screen(corner, screen, dims, view))
+				continue;
+
+			left = (std::min)(left, screen.x);
+			top = (std::min)(top, screen.y);
+			right = (std::max)(right, screen.x);
+			bottom = (std::max)(bottom, screen.y);
+			++projected;
+		}
+
+		if (projected < 4 || right - left < 2.f || bottom - top < 2.f)
+			return false;
+
+		// Clamp to the render target so huge off-screen boxes don't explode.
+		out_min = ImVec2((std::max)(left, -64.f), (std::max)(top, -64.f));
+		out_max = ImVec2((std::min)(right, dims.x + 64.f), (std::min)(bottom, dims.y + 64.f));
+		return true;
+	}
+
+	void draw_corner_box(ImDrawList* draw, const ImVec2& min, const ImVec2& max, ImU32 color, float thickness)
+	{
+		const float width = max.x - min.x;
+		const float height = max.y - min.y;
+		const float corner_w = (std::min)(width * 0.24f, 13.0f);
+		const float corner_h = (std::min)(height * 0.18f, 13.0f);
+
+		draw->AddLine(ImVec2(min.x, min.y), ImVec2(min.x + corner_w, min.y), color, thickness);
+		draw->AddLine(ImVec2(min.x, min.y), ImVec2(min.x, min.y + corner_h), color, thickness);
+		draw->AddLine(ImVec2(max.x, min.y), ImVec2(max.x - corner_w, min.y), color, thickness);
+		draw->AddLine(ImVec2(max.x, min.y), ImVec2(max.x, min.y + corner_h), color, thickness);
+		draw->AddLine(ImVec2(min.x, max.y), ImVec2(min.x + corner_w, max.y), color, thickness);
+		draw->AddLine(ImVec2(min.x, max.y), ImVec2(min.x, max.y - corner_h), color, thickness);
+		draw->AddLine(ImVec2(max.x, max.y), ImVec2(max.x - corner_w, max.y), color, thickness);
+		draw->AddLine(ImVec2(max.x, max.y), ImVec2(max.x, max.y - corner_h), color, thickness);
+
+		draw->AddRect(min, max, (color & 0x00FFFFFF) | 0x25000000, 0.f, 0, 1.f);
+	}
+
+	void draw_label(ImDrawList* draw, const ImVec2& pos, ImU32 color, const char* text)
+	{
+		draw->AddText(ImVec2(pos.x + 1.f, pos.y + 1.f), IM_COL32(0, 0, 0, 190), text);
+		draw->AddText(pos, color, text);
+	}
+
+	void draw_entity_esp(const deepwoken::entity_t& entity,
+		const math::matrix4& view,
+		const math::vector2& dims,
+		const float color[4],
+		bool health_bar)
+	{
+		ImVec2 min{}, max{};
+		if (!project_bounds(entity.bounds, view, dims, min, max))
+			return;
+
+		const ImU32 base = color_from(color);
+		const float box_height = max.y - min.y;
+		const float box_width = max.x - min.x;
+
+		if (box_width < 2.f || box_height < 2.f)
+			return;
+
+		draw_corner_box(ImGui::GetBackgroundDrawList(), min, max, base, 1.5f);
+
+		if (settings::deepwoken::esp_names)
+		{
+			char text[160];
+			if (settings::deepwoken::esp_distance && entity.distance >= 0.f)
+				snprintf(text, sizeof(text), "%s  [%dm]", entity.name.c_str(), static_cast<int>(entity.distance));
+			else
+				snprintf(text, sizeof(text), "%s", entity.name.c_str());
+
+			const ImVec2 size = ImGui::CalcTextSize(text);
+			draw_label(ImGui::GetBackgroundDrawList(),
+				ImVec2(min.x + (box_width - size.x) * 0.5f, min.y - size.y - 4.f),
+				base, text);
+		}
+
+		if (entity.has_humanoid && entity.max_health > 0.f)
+		{
+			const float fraction = std::clamp(entity.health / entity.max_health, 0.f, 1.f);
+			const float bar_top = max.y + 4.f;
+			const ImU32 bar_color = fraction > 0.5f
+				? IM_COL32(120, 235, 150, 235)
+				: (fraction > 0.25f ? IM_COL32(255, 205, 100, 235) : IM_COL32(255, 95, 95, 235));
+
+			ImGui::GetBackgroundDrawList()->AddRectFilled(
+				ImVec2(min.x - 1.f, bar_top - 1.f),
+				ImVec2(max.x + 1.f, bar_top + 4.f),
+				IM_COL32(0, 0, 0, 140));
+
+			ImGui::GetBackgroundDrawList()->AddRectFilled(
+				ImVec2(min.x, bar_top),
+				ImVec2(min.x + box_width * fraction, bar_top + 3.f),
+				bar_color);
+
+			if (settings::deepwoken::esp_health && box_width > 46.f)
+			{
+				char hp_text[48];
+				snprintf(hp_text, sizeof(hp_text), "%.0f / %.0f", entity.health, entity.max_health);
+				draw_label(ImGui::GetBackgroundDrawList(),
+					ImVec2(min.x + (box_width - ImGui::CalcTextSize(hp_text).x) * 0.5f, bar_top + 5.f),
+					IM_COL32(215, 220, 235, 220), hp_text);
+			}
+		}
+		else if (health_bar)
+		{
+			// Chests / campfires get a subtle baseline marker instead of a healthbar.
+			ImGui::GetBackgroundDrawList()->AddLine(
+				ImVec2(min.x, max.y + 3.f),
+				ImVec2(max.x, max.y + 3.f),
+				color_from(color, 0.6f), 1.f);
+		}
+	}
+
+	const char* game_label_value = "Deepwoken";
+}
+
+namespace deepwoken
+{
+	bool active()
+	{
+		return game::is_deepwoken;
+	}
+
+	const char* game_label()
+	{
+		return game_label_value;
+	}
+
+	snapshot_t snapshot()
+	{
+		std::lock_guard<std::mutex> lock(g_snapshot_mtx);
+		return g_snapshot;
+	}
+
+	void run()
+	{
+		std::srand(static_cast<unsigned int>(now_ms()) ^ static_cast<unsigned int>(GetCurrentProcessId()));
+
+		snapshot_t working{};
+		std::uint64_t next_scan = 0;
+		g_last_window_lookup = 0;
+
+		while (true)
+		{
+			if (!active())
+			{
+				sleep_ms(750);
+				continue;
+			}
+
+			const std::uint64_t now = now_ms();
+
+			if (now >= next_scan)
+			{
+				if (scan_workspace(working))
+				{
+					{
+						std::lock_guard<std::mutex> lock(g_snapshot_mtx);
+						g_snapshot = working;
+					}
+
+					automation_tick(working);
+				}
+
+				next_scan = now + 100;
+			}
+
+			sleep_ms(8);
+		}
+	}
+
+	void render_visuals()
+	{
+		if (!active())
+			return;
+
+		if (!game::visengine.address)
+			return;
+
+		const snapshot_t s = snapshot();
+		if (s.mobs.empty() && s.chests.empty() && s.campfires.empty())
+			return;
+
+		const math::matrix4 view = game::visengine.get_viewmatrix();
+		const math::vector2 dims = game::visengine.get_dimensions();
+		if (dims.x <= 1.f || dims.y <= 1.f)
+			return;
+
+		if (settings::deepwoken::esp_chests)
+		{
+			for (const entity_t& chest : s.chests)
+			{
+				if (chest.distance > settings::deepwoken::esp_max_distance)
+					continue;
+				draw_entity_esp(chest, view, dims, settings::deepwoken::chest_color, false);
+			}
+		}
+
+		if (settings::deepwoken::esp_campfires)
+		{
+			for (const entity_t& campfire : s.campfires)
+			{
+				if (campfire.distance > settings::deepwoken::esp_max_distance)
+					continue;
+				draw_entity_esp(campfire, view, dims, settings::deepwoken::campfire_color, false);
+			}
+		}
+
+		if (settings::deepwoken::esp_mobs)
+		{
+			for (const entity_t& mob : s.mobs)
+			{
+				if (mob.distance > settings::deepwoken::esp_max_distance)
+					continue;
+				draw_entity_esp(mob, view, dims, settings::deepwoken::mob_color, true);
+			}
+		}
+	}
+
+	void draw_menu()
+	{
+		static int subtab = 0;
+		if (ImAdd::BeginChild("Deepwoken", { "Combat", "Farm", "Visuals", "Parry Dex", "Stealth" }, &subtab, ImGui::GetContentRegionAvail()))
+		{
+			if (subtab == 0)
+			{
+				ImGui::TextDisabled("External combat - reads Workspace.Live, sends input only");
+				ImGui::Separator();
+
+				ImAdd::CheckBox("Auto Parry", &settings::deepwoken::auto_parry);
+				if (settings::deepwoken::auto_parry)
+				{
+					ImAdd::SliderInt("Parry Delay", &settings::deepwoken::parry_delay_ms, 0, 800, "%d ms");
+					ImAdd::SliderInt("Timing Jitter", &settings::deepwoken::parry_jitter_ms, 0, 250, "%d ms");
+					ImAdd::CheckBox("Spam Fallback", &settings::deepwoken::spam_parry);
+					if (settings::deepwoken::spam_parry)
+						ImAdd::SliderInt("Spam Interval", &settings::deepwoken::spam_interval_ms, 120, 900, "%d ms");
+				}
+
+				ImAdd::CheckBox("Auto Dodge", &settings::deepwoken::auto_dodge);
+				if (settings::deepwoken::auto_dodge)
+					ImAdd::SliderInt("Dodge Delay", &settings::deepwoken::dodge_delay_ms, 0, 800, "%d ms");
+
+				ImAdd::CheckBox("Cue Reactions", &settings::deepwoken::cue_reactions);
+				ImGui::SameLine();
+				ImGui::TextDisabled("(?)");
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Watches new Workspace.Live effect objects (SpikeStabEff, HitTendril, slashes, casts) and reacts after a timing delay.");
+
+				ImAdd::CheckBox("Auto Attack (M1)", &settings::deepwoken::auto_attack);
+				ImAdd::SliderFloat("Combat Range", &settings::deepwoken::combat_range, 5.f, 150.f, "%.0f");
+				ImAdd::SliderFloat("Attack Range", &settings::deepwoken::attack_range, 3.f, 40.f, "%.0f");
+				ImAdd::SliderInt("Attack Interval", &settings::deepwoken::attack_interval_ms, 40, 800, "%d ms");
+				ImAdd::CheckBox("Require Game Focus", &settings::deepwoken::require_foreground);
+
+				ImGui::Spacing();
+				ImGui::TextDisabled("Cue delays use the reference timings:");
+				ImGui::TextDisabled("SpikeStabEff -> parry @ ~0.60s, HitTendril -> dodge @ ~0.59s");
+			}
+			else if (subtab == 1)
+			{
+				ImGui::TextDisabled("Automation / loot");
+				ImGui::Separator();
+
+				ImAdd::CheckBox("Auto Farm", &settings::deepwoken::auto_farm);
+				if (settings::deepwoken::auto_farm)
+				{
+					ImAdd::CheckBox("Teleport Farm", &settings::deepwoken::farm_teleport);
+					ImAdd::SliderFloat("Farm Range", &settings::deepwoken::farm_range, 10.f, 500.f, "%.0f");
+					ImAdd::SliderFloat("Farm Offset", &settings::deepwoken::farm_offset, 2.f, 20.f, "%.1f");
+					ImAdd::SliderInt("Farm Interval", &settings::deepwoken::farm_interval_ms, 60, 800, "%d ms");
+
+					if (settings::deepwoken::farm_teleport || settings::deepwoken::bring_mobs)
+					{
+						ImGui::Spacing();
+						ImGui::TextColored(ImVec4(1.f, 0.42f, 0.38f, 1.f), "HIGH RISK");
+						ImGui::TextWrapped("Teleport writes and mob pulling are server-visible. Use input-only mode for a clean, human-looking setup. NIGHTFALL never hides this trade-off.");
+					}
+				}
+
+				ImGui::Spacing();
+				ImAdd::CheckBox("Auto Loot (Chests)", &settings::deepwoken::auto_loot);
+				if (settings::deepwoken::auto_loot)
+				{
+					ImAdd::SliderFloat("Loot Range", &settings::deepwoken::loot_range, 10.f, 500.f, "%.0f");
+					ImAdd::SliderInt("Interact Presses", &settings::deepwoken::loot_presses, 1, 5, "%d");
+				}
+
+				ImAdd::CheckBox("Auto Campfire", &settings::deepwoken::auto_campfire);
+				ImAdd::CheckBox("Bring Mobs (experimental)", &settings::deepwoken::bring_mobs);
+				if (settings::deepwoken::bring_mobs)
+				{
+					ImAdd::SliderFloat("Bring Range", &settings::deepwoken::bring_range, 10.f, 300.f, "%.0f");
+					ImAdd::SliderFloat("Bring Distance", &settings::deepwoken::bring_distance, 2.f, 20.f, "%.1f");
+				}
+
+				ImGui::Spacing();
+				ImGui::TextDisabled("Targets are chosen from Workspace.Live,");
+				ImGui::TextDisabled("chests from Workspace.Thrown (Lid / Chest),");
+				ImGui::TextDisabled("campfires from Thrown + Destructibles.");
+			}
+			else if (subtab == 2)
+			{
+				ImGui::TextDisabled("Overlay visuals");
+				ImGui::Separator();
+
+				ImAdd::CheckBox("Mob ESP", &settings::deepwoken::esp_mobs);
+				ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth());
+				ImAdd::ColorEdit4("##mob_color", settings::deepwoken::mob_color);
+
+				ImAdd::CheckBox("Chest ESP", &settings::deepwoken::esp_chests);
+				ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth());
+				ImAdd::ColorEdit4("##chest_color", settings::deepwoken::chest_color);
+
+				ImAdd::CheckBox("Campfire ESP", &settings::deepwoken::esp_campfires);
+				ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth());
+				ImAdd::ColorEdit4("##campfire_color", settings::deepwoken::campfire_color);
+
+				ImGui::Spacing();
+				ImAdd::CheckBox("Names", &settings::deepwoken::esp_names);
+				ImAdd::CheckBox("Distance", &settings::deepwoken::esp_distance);
+				ImAdd::CheckBox("Health Bars", &settings::deepwoken::esp_health);
+				ImAdd::SliderFloat("Max Distance", &settings::deepwoken::esp_max_distance, 50.f, 3000.f, "%.0f");
+			}
+			else if (subtab == 3)
+			{
+				ImGui::TextDisabled("%d recorded parry windows from the reference hitbox database", parry_db::count);
+				ImGui::Separator();
+
+				static char filter[64]{};
+				ImGui::InputTextWithHint("##dex_filter", "search animation / attack name...", filter, sizeof(filter));
+
+				const std::string needle = lower_copy(filter);
+				std::vector<int> matches;
+				matches.reserve(parry_db::count);
+				for (int i = 0; i < parry_db::count; ++i)
+				{
+					if (needle.empty()
+						|| lower_copy(parry_db::entries[i].name).find(needle) != std::string::npos
+						|| lower_copy(parry_db::entries[i].type).find(needle) != std::string::npos)
+					{
+						matches.push_back(i);
+					}
+				}
+
+				ImGui::TextDisabled("%d match(es)", static_cast<int>(matches.size()));
+
+				if (ImGui::BeginTable("##dex_table", 3,
+					ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY,
+					ImVec2(0, ImGui::GetContentRegionAvail().y)))
+				{
+					ImGui::TableSetupColumn("Animation", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+					ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 0.25f);
+					ImGui::TableSetupColumn("Timing", ImGuiTableColumnFlags_WidthStretch, 0.20f);
+					ImGui::TableHeadersRow();
+
+					ImGuiListClipper clipper;
+					clipper.Begin(static_cast<int>(matches.size()));
+					while (clipper.Step())
+					{
+						for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+						{
+							const parry_db::entry_t& entry = parry_db::entries[matches[row]];
+							ImGui::TableNextRow();
+							ImGui::TableSetColumnIndex(0);
+							ImGui::TextUnformatted(entry.name);
+							ImGui::TableSetColumnIndex(1);
+							ImGui::TextUnformatted(entry.type);
+							ImGui::TableSetColumnIndex(2);
+							ImGui::Text("%.3fs", entry.time);
+						}
+					}
+
+					ImGui::EndTable();
+				}
+			}
+			else
+			{
+				ImGui::TextDisabled("Anti-cheat posture");
+				ImGui::Separator();
+
+				ImAdd::CheckBox("Input-Only Mode", &settings::deepwoken::input_only);
+				ImGui::TextWrapped("Blocks every memory write from the Deepwoken module (teleports, mob pulling, position tweaks). Only synthetic keyboard/mouse input remains - indistinguishable from a human at the server boundary.");
+
+				ImGui::Spacing();
+				ImAdd::CheckBox("Humanized Timing", &settings::deepwoken::legit_mode);
+				ImGui::TextWrapped("Adds randomized delay and interval jitter to parry, dodge, attack and farm actions.");
+
+				ImGui::Spacing();
+				ImAdd::CheckBox("Panic on Low Health", &settings::deepwoken::panic_low_health);
+				if (settings::deepwoken::panic_low_health)
+					ImAdd::SliderFloat("Panic Threshold", &settings::deepwoken::panic_health, 5.f, 80.f, "%.0f%%");
+
+				ImGui::Spacing();
+				ImGui::Separator();
+				ImGui::TextDisabled("Why this is externally safe");
+				ImGui::TextWrapped("NIGHTFALL never injects a DLL, never creates a remote thread, never executes Lua and never calls Roblox remotes. Process reads use direct syscalls and minimal handle rights. Deepwoken's server-side validation therefore sees ordinary input, not a script executor.");
+				ImGui::Spacing();
+				ImGui::TextWrapped("Anything that modifies replicated positions can still be flagged by server heuristics. Keep Input-Only Mode enabled on accounts you care about.");
+			}
+		}
+		ImAdd::EndChild();
+	}
+}
