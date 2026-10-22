@@ -329,8 +329,9 @@ int main(int argc, char** argv)
         }
 
         render->render_visuals();
+        Menu::DrawSplash();
 
-        if (render->running)
+        if (render->running && !Menu::IsSplashActive())
         {
             render->render_menu();
         }

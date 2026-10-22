@@ -4,6 +4,10 @@
 //
 //================================================================//
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "../imgui_internal.h"
 #include "imgui_addons.h"
 #include "../../src/menu/keybind/keybind.h"
@@ -11,6 +15,7 @@
 #include <map>
 #include <unordered_map>
 #include <string>
+#include <algorithm>
 #include <windows.h>
 
 using namespace ImGui;
@@ -181,16 +186,18 @@ bool ImAdd::CheckBox(const char* label, bool* v)
     const ImGuiID id = window->GetID(label);
     const ImVec2 label_size = CalcTextSize(label, NULL, true);
 
-    const float square_sz = GetFontSize() + style.CellPadding.y * 2.0f;
+    const float track_height = GetFontSize() + 2.0f;
+    const float track_width = track_height * 1.9f;
+    const float total_height = (std::max)(track_height, label_size.y) + style.CellPadding.y * 2.0f;
 
     const ImVec2 pos = window->DC.CursorPos;
-    const ImRect total_bb(pos, pos + ImVec2(square_sz + (label_size.x > 0.0f ? style.ItemInnerSpacing.x + label_size.x : 0.0f), label_size.y + style.CellPadding.y * 2.0f));
+    const ImRect total_bb(
+        pos,
+        pos + ImVec2(track_width + (label_size.x > 0.0f ? style.ItemInnerSpacing.x + label_size.x : 0.0f), total_height));
 
     ItemSize(total_bb, style.CellPadding.y);
     if (!ItemAdd(total_bb, id))
-    {
         return false;
-    }
 
     bool hovered, held, checked = false;
     bool pressed = ButtonBehavior(total_bb, id, &hovered, &held);
@@ -201,25 +208,47 @@ bool ImAdd::CheckBox(const char* label, bool* v)
         if (pressed) *v = !*v;
     }
 
-    const ImRect check_bb(pos, pos + ImVec2(square_sz, square_sz));
+    const ImRect track_bb(
+        ImVec2(pos.x, pos.y + (total_height - track_height) * 0.5f),
+        ImVec2(pos.x + track_width, pos.y + (total_height - track_height) * 0.5f + track_height));
 
-    // Colors
-    ImU32 colFrame = GetColorU32(checked ? ImGuiCol_Header : (held && hovered) ? ImGuiCol_FrameBgActive : hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
+    ImU32 track_color = GetColorU32(
+        checked ? ImGuiCol_HeaderActive
+        : (held && hovered) ? ImGuiCol_FrameBgActive
+        : hovered ? ImGuiCol_FrameBgHovered
+        : ImGuiCol_FrameBg);
 
     RenderNavHighlight(total_bb, id);
-    RenderFrame(check_bb.Min, check_bb.Max, colFrame, false);
-    window->DrawList->AddRectFilledMultiColor(check_bb.Min, check_bb.Max, 
-        GetColorU32(checked ? ImGuiCol_HeaderActive : ImGuiCol_FrameBgShadow, 0.0f), GetColorU32(checked ? ImGuiCol_HeaderActive : ImGuiCol_FrameBgShadow, 0.0f),
-        GetColorU32(checked ? ImGuiCol_HeaderActive : ImGuiCol_FrameBgShadow), GetColorU32(checked ? ImGuiCol_HeaderActive : ImGuiCol_FrameBgShadow));
-    RenderFrameBorder(check_bb.Min, check_bb.Max);
+    window->DrawList->AddRectFilled(track_bb.Min, track_bb.Max, track_color, track_height * 0.5f);
+    window->DrawList->AddRect(
+        track_bb.Min,
+        track_bb.Max,
+        GetColorU32(checked ? ImGuiCol_HeaderActive : ImGuiCol_Border, checked ? 0.9f : 0.65f),
+        track_height * 0.5f);
+
+    const float knob_radius = track_height * 0.5f - 2.0f;
+    const float knob_x = checked
+        ? track_bb.Max.x - knob_radius - 2.0f
+        : track_bb.Min.x + knob_radius + 2.0f;
+    const ImVec2 knob_center(knob_x, track_bb.Min.y + track_bb.GetHeight() * 0.5f);
+
+    window->DrawList->AddCircleFilled(
+        ImVec2(knob_center.x + 0.5f, knob_center.y + 1.0f),
+        knob_radius,
+        IM_COL32(0, 0, 0, 80),
+        20);
+    window->DrawList->AddCircleFilled(
+        knob_center,
+        knob_radius,
+        checked ? IM_COL32(255, 255, 255, 255) : GetColorU32(ImGuiCol_TextDisabled),
+        20);
 
     if (label_size.x > 0.0f)
     {
-        const ImVec2 label_pos = ImVec2(check_bb.Max.x + style.ItemInnerSpacing.x, check_bb.Min.y + style.CellPadding.y);
-
-        //PushStyleColor(ImGuiCol_Text, style.Colors[checked ? ImGuiCol_Text : ImGuiCol_TextDisabled]);
+        const ImVec2 label_pos(
+            track_bb.Max.x + style.ItemInnerSpacing.x,
+            pos.y + (total_height - label_size.y) * 0.5f);
         RenderText(label_pos, label, NULL, true, true);
-        //PopStyleColor();
     }
 
     return pressed;

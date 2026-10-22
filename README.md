@@ -5,6 +5,10 @@ base. It is focused on Deepwoken (place `4111023553`, universe `1359573625`)
 while keeping the original external architecture: no injection, no Lua
 executor, no remote calls.
 
+The 1.4.0 build adds a shuffled startup media playlist, a full sidebar/card
+interface, a generated application icon and a randomized overlay window
+identity. Server-Safe Mode remains the default posture.
+
 This build removes the old shooter/aim-assist modules entirely. There is no
 aimbot, silent aim, triggerbot, magic bullet, rapid fire, orbit, spinbot,
 desync, hitbox expander, hitsound or hit-tracer code in the package.
@@ -15,6 +19,8 @@ desync, hitbox expander, hitsound or hit-tracer code in the package.
 NIGHTFALL.exe                 prebuilt Release x64 binary
 offsets.json                  cached offsets (auto-updated on launch)
 configs/external/config.json  overlay + offset updater settings
+assets/                       generated placeholder icon (PNG + multi-size ICO)
+splash/                       startup playlist and a short README
 DEEPWOKEN_ANTICHEAT.md        threat model, risk table and safe-mode notes
 source/                       full Visual Studio solution
                               (no .vs, no build intermediates, no .user file)
@@ -35,11 +41,13 @@ can take a few seconds. If you are offline, it falls back to the cached
   ENTER.
 * You can turn hiding off with **Settings > Hide Console After Startup** or by
   setting `"hide_console": false` in `configs/external/config.json`.
-* Existing configs from earlier builds are migrated to `config_version: 2` so the
-  new default applies once; after that the checkbox controls it normally.
+* Existing configs from earlier builds are migrated to `config_version: 3` so
+  the splash defaults are written once; after that the Settings controls and the
+  JSON values control them normally.
+* The startup splash can be skipped at any time with `ESC` or a left click.
 
-Deepwoken detection switches the tab bar to
-`Deepwoken / Visuals / Movement / Settings`.
+Deepwoken detection switches the sidebar to include **Combat Suite**; Lumber
+Tycoon 2 detection adds the LT2 teleport page.
 
 ## Controls
 
@@ -47,8 +55,27 @@ Deepwoken detection switches the tab bar to
 | --- | --- |
 | Open / close menu | `INSERT` |
 | Panic (disable all active features) | `END` |
+| Skip startup splash | `ESC` / left click |
 
 Both keys can be changed in **Settings**.
+
+## Startup splash
+
+On launch NIGHTFALL shuffles up to three entries from the `splash/` folder and
+plays them behind a full-screen fade-in / fade-out card.
+
+* Images: `PNG`, `JPG`/`JPEG`, `BMP`, `TGA` and the first frame of `GIF`.
+* Video: `MP4`, `M4V`, `WMV`, `AVI`, `MOV` and `MKV` through Media Foundation.
+* If the folder is empty or a codec is unavailable, it falls back to the
+  procedural moon splash instead of blocking startup.
+* The player is intentionally short and non-interactive; `ESC` or a click skips
+  it. The overlay menu is not drawn until the splash finishes or is skipped.
+* Settings has **Open Splash Folder** and **Replay Splash**. The two external
+  config keys are `splash_enabled` (default `true`) and `splash_folder` (default
+  `"splash"`).
+
+The three bundled images are placeholders. Replace them with your own clips or
+keep them; NIGHTFALL shuffles whatever it finds in the folder.
 
 ## Deepwoken tab
 
@@ -139,6 +166,9 @@ The short version:
   to objects you do not own.
 * A kernel anti-cheat can still observe an external process opening a handle to
   Roblox. External is not invisible.
+* Overlay enumeration. NIGHTFALL generates a private window class and title per
+  launch by default (`randomize_window_identity: true`). This makes casual
+  window-list matching less useful; it is not an anti-cheat bypass.
 
 Server-Safe Mode is the default because it removes the highest-signal mistakes.
 It cannot guarantee immunity. Read `DEEPWOKEN_ANTICHEAT.md` for the layer-by-layer
@@ -164,11 +194,22 @@ banned.
 
 ## UI
 
-* Charcoal/indigo theme, DPI-aware layout, rounded cards, soft shadows.
-* **NIGHTFALL** is rendered as a two-tone `NIGHT` / `FALL` wordmark with an
-  animated violet shimmer underline.
-* Live FPS card, keybind HUD card, watermark and panic key.
-* Widget states, sliders, tabs and scrollbars share the same palette.
+* 1120x720 left-sidebar shell with a dark plum/black palette, violet accents,
+  card surfaces, soft shadows and a DPI-aware layout.
+* Pages: **Dashboard**, **Combat Suite** (Deepwoken), **Visuals**, **Movement**,
+  **Lumber Tycoon 2** (when detected), **Settings**, plus Explorer and Players
+  toggles in the sidebar.
+* The Dashboard is card-oriented: session telemetry, quick toggles, Server-Safe
+  posture controls and a feature matrix with live meters.
+* The header shows attach/safety/version pills and a `HIDE` action. The sidebar
+  footer shows the current safety posture, input path and FPS.
+* Checkboxes use a pill-style toggle switch across the whole menu.
+* **NIGHTFALL** is rendered as a two-tone wordmark with an animated violet
+  shimmer underline.
+* The generated placeholder moon icon is loaded into the window and embedded in
+  the executable through `source/claudeai/resources.rc`.
+* `Settings > Randomize Window Identity` generates a private overlay class and
+  title on the next launch. It is on by default.
 
 ## Offset auto-update
 
@@ -209,6 +250,11 @@ a matching versioned dump.
 
 Open `source/claudeai.sln`, select **Release | x64**, and build with toolset v143
 (Visual Studio 2022). Output: `source/build/NIGHTFALL.exe`.
+
+`source/claudeai/resources.rc` embeds `assets/nightfall.ico` into the binary.
+Keep the `assets/` folder next to `NIGHTFALL.exe` if you want the runtime window
+icon to load from disk; the embedded resource is used as a fallback. The splash
+player links `mfplat`, `mfreadwrite`, `mfuuid` and `ole32`.
 
 The binary is unsigned. External memory readers are frequently flagged by
 heuristics; see `SECURITY_NOTES.md` for the audit and the exact binary hash.

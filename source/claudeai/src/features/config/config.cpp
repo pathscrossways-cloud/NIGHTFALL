@@ -247,6 +247,7 @@ namespace config
 		write_bool(ss, "streamproof", settings::menu::streamproof);
 		write_bool(ss, "vsync", settings::menu::vsync);
 		write_bool(ss, "performance_mode", settings::menu::performance_mode);
+		write_bool(ss, "randomize_window_identity", settings::menu::randomize_window_identity);
 		ss << "  },\n";
 
 		ss << "  \"visuals\": {\n";
@@ -460,6 +461,7 @@ namespace config
 		settings::menu::streamproof = false;
 		settings::menu::vsync = false;
 		settings::menu::performance_mode = false;
+		settings::menu::randomize_window_identity = true;
 
 		settings::visuals::enable_enemies = false;
 		settings::visuals::enable_client = false;
@@ -662,6 +664,7 @@ namespace config
 			settings::menu::streamproof = read_bool(menu_section, "streamproof", settings::menu::streamproof);
 			settings::menu::vsync = read_bool(menu_section, "vsync", settings::menu::vsync);
 			settings::menu::performance_mode = read_bool(menu_section, "performance_mode", settings::menu::performance_mode);
+			settings::menu::randomize_window_identity = read_bool(menu_section, "randomize_window_identity", settings::menu::randomize_window_identity);
 		}
 
 		if (!visuals_section.empty())
@@ -962,12 +965,14 @@ void external_config::ensure()
 	if (!fs::exists(path))
 	{
 		nlohmann::json j;
-		j["config_version"] = 2;
+		j["config_version"] = 3;
 		j["cheat_name"] = "NIGHTFALL";
 		j["autoload_config"] = "";
 		j["hide_console"] = true;
 		j["offsets_auto_update"] = true;
 		j["offsets_provider_url"] = "https://offsets.imtheo.lol/offsets.json";
+		j["splash_enabled"] = true;
+		j["splash_folder"] = "splash";
 
 		std::ofstream f(path);
 		if (f.is_open())
@@ -995,6 +1000,7 @@ void external_config::load()
 		// startup. Migrate existing configs that still carry the old default.
 		const int config_version = j.value("config_version", 1);
 		const bool migrate_console = config_version < 2;
+		const bool missing_splash = !j.contains("splash_enabled") || !j.contains("splash_folder");
 
 		if (j.contains("cheat_name") && j["cheat_name"].is_string())
 			external_config::cheat_name = j["cheat_name"].get<std::string>();
@@ -1013,7 +1019,13 @@ void external_config::load()
 		if (j.contains("offsets_provider_url") && j["offsets_provider_url"].is_string())
 			external_config::offsets_provider_url = j["offsets_provider_url"].get<std::string>();
 
-		if (migrate_console)
+		if (j.contains("splash_enabled") && j["splash_enabled"].is_boolean())
+			external_config::splash_enabled = j["splash_enabled"].get<bool>();
+
+		if (j.contains("splash_folder") && j["splash_folder"].is_string())
+			external_config::splash_folder = j["splash_folder"].get<std::string>();
+
+		if (migrate_console || missing_splash)
 			external_config::save();
 	}
 	catch (...) {}
@@ -1025,12 +1037,14 @@ void external_config::save()
 
 	std::string path = "configs\\external\\config.json";
 	nlohmann::json j;
-	j["config_version"] = 2;
+	j["config_version"] = 3;
 	j["cheat_name"] = external_config::cheat_name;
 	j["autoload_config"] = external_config::autoload_config;
 	j["hide_console"] = external_config::hide_console;
 	j["offsets_auto_update"] = external_config::offsets_auto_update;
 	j["offsets_provider_url"] = external_config::offsets_provider_url;
+	j["splash_enabled"] = external_config::splash_enabled;
+	j["splash_folder"] = external_config::splash_folder;
 
 	std::ofstream f(path);
 	if (f.is_open())

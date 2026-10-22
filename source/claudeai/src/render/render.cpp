@@ -10,6 +10,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cfloat>
+#include <random>
+#include <filesystem>
+#include <string>
 
 #include <settings.h>
 #include <features/esp/esp.h>
@@ -91,6 +94,75 @@ render_t::render_t()
 	detail = std::make_unique<detail_t>();
 }
 
+namespace
+{
+	std::string executable_directory()
+	{
+		char buffer[MAX_PATH]{};
+		const DWORD length = GetModuleFileNameA(nullptr, buffer, static_cast<DWORD>(sizeof(buffer)));
+		if (length == 0 || length >= sizeof(buffer))
+			return ".";
+
+		return std::filesystem::path(std::string(buffer, length)).parent_path().string();
+	}
+
+	std::string make_private_window_name()
+	{
+		if (!settings::menu::randomize_window_identity)
+			return external_config::cheat_name.empty() ? "NIGHTFALL" : external_config::cheat_name;
+
+		static const char* prefixes[] = {
+			"Display", "Audio", "Input", "System", "Shell", "Network", "Settings", "Device"
+		};
+
+		std::random_device seed;
+		std::mt19937 generator(seed());
+		std::uniform_int_distribution<int> prefix_pick(0, static_cast<int>(std::size(prefixes)) - 1);
+		std::uniform_int_distribution<int> suffix_pick(1000, 9999);
+
+		return std::string(prefixes[prefix_pick(generator)]) + std::to_string(suffix_pick(generator));
+	}
+
+	HICON load_icon_file(const std::filesystem::path& path, int width, int height)
+	{
+		if (!std::filesystem::exists(path))
+			return nullptr;
+
+		return static_cast<HICON>(LoadImageA(
+			nullptr,
+			path.string().c_str(),
+			IMAGE_ICON,
+			width,
+			height,
+			LR_LOADFROMFILE));
+	}
+
+	HICON load_icon_resource(int resource_id, int width, int height)
+	{
+		return static_cast<HICON>(LoadImageA(
+			GetModuleHandleA(nullptr),
+			MAKEINTRESOURCEA(resource_id),
+			IMAGE_ICON,
+			width,
+			height,
+			0));
+	}
+
+	void load_window_icons(detail_t& detail)
+	{
+		const std::filesystem::path assets = std::filesystem::path(executable_directory()) / "assets";
+		const std::filesystem::path icon_path = assets / "nightfall.ico";
+
+		detail.icon_large = load_icon_file(icon_path, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
+		detail.icon_small = load_icon_file(icon_path, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+
+		if (!detail.icon_large)
+			detail.icon_large = load_icon_resource(101, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
+		if (!detail.icon_small)
+			detail.icon_small = load_icon_resource(101, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+	}
+}
+
 render_t::~render_t()
 {
 	destroy_imgui();
@@ -100,18 +172,24 @@ render_t::~render_t()
 
 bool render_t::create_window()
 {
+	load_window_icons(*detail);
+
 	detail->window_class.cbSize = sizeof(detail->window_class);
 	detail->window_class.style = CS_CLASSDC;
-	detail->window_class.lpszClassName = "T4";
+	detail->window_class_name = make_private_window_name();
+	detail->window_title = detail->window_class_name;
+	detail->window_class.lpszClassName = detail->window_class_name.c_str();
 	detail->window_class.hInstance = GetModuleHandleA(0);
 	detail->window_class.lpfnWndProc = wnd_proc;
+	detail->window_class.hIcon = detail->icon_large ? detail->icon_large : LoadIconA(nullptr, IDI_APPLICATION);
+	detail->window_class.hIconSm = detail->icon_small ? detail->icon_small : LoadIconA(nullptr, IDI_APPLICATION);
 
 	RegisterClassExA(&detail->window_class);
 
 	detail->window = CreateWindowExA(
 		WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
 		detail->window_class.lpszClassName,
-		"T4",
+		detail->window_title.c_str(),
 		WS_POPUP,
 		0,
 		0,
@@ -127,6 +205,11 @@ bool render_t::create_window()
 	{
 		return false;
 	}
+
+	if (detail->icon_large)
+		SendMessageA(detail->window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(detail->icon_large));
+	if (detail->icon_small)
+		SendMessageA(detail->window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(detail->icon_small));
 
 	SetLayeredWindowAttributes(detail->window, RGB(0, 0, 0), BYTE(255), LWA_ALPHA);
 
@@ -370,8 +453,26 @@ void render_t::destroy_device()
 
 void render_t::destroy_window()
 {
-	DestroyWindow(detail->window);
-	UnregisterClassA(detail->window_class.lpszClassName, detail->window_class.hInstance);
+	if (detail->window)
+	{
+		DestroyWindow(detail->window);
+		detail->window = nullptr;
+	}
+
+	if (detail->window_class.lpszClassName && detail->window_class.hInstance)
+		UnregisterClassA(detail->window_class.lpszClassName, detail->window_class.hInstance);
+
+	if (detail->icon_large)
+	{
+		DestroyIcon(detail->icon_large);
+		detail->icon_large = nullptr;
+	}
+
+	if (detail->icon_small)
+	{
+		DestroyIcon(detail->icon_small);
+		detail->icon_small = nullptr;
+	}
 }
 
 void render_t::destroy_imgui()
@@ -421,6 +522,8 @@ void render_t::start_render()
 		{
 			SetWindowLong(detail->window, GWL_EXSTYLE, WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_LAYERED);
 		}
+
+		Menu::m_bMenuVisible = running;
 	}
 }
 

@@ -30,6 +30,8 @@ namespace external_config
 	inline bool hide_console = true;
 	inline bool offsets_auto_update = true;
 	inline std::string offsets_provider_url = "https://offsets.imtheo.lol/offsets.json";
+	inline bool splash_enabled = true;
+	inline std::string splash_folder = "splash";
 
 	void load();
 	void save();

@@ -23,6 +23,10 @@ struct detail_t {
 	ID3D11DeviceContext* device_context = nullptr;
 	ID3D11RenderTargetView* render_target_view = nullptr;
 	IDXGISwapChain* swap_chain = nullptr;
+	HICON icon_large = nullptr;
+	HICON icon_small = nullptr;
+	std::string window_class_name = "NIGHTFALL";
+	std::string window_title = "NIGHTFALL";
 };
 
 class render_t {

@@ -28,6 +28,15 @@ A kernel or user-mode anti-cheat can still observe a process opening a handle
 to Roblox, and an external read/write handle is itself evidence of tampering on
 some systems. Do not treat "external" as synonymous with "undetected".
 
+### Overlay identity is not a bypass
+
+On launch NIGHTFALL can generate a private overlay window class and title
+(`randomize_window_identity`, on by default) and loads a generated application
+icon. This makes casual window-list matching and screenshots less obvious. It
+does not hide the process, its handle, its imports or the overlay's rendering,
+and it must not be described as an anti-cheat bypass. Turn it off in **Settings**
+if you need a stable window name for debugging.
+
 ### 2. Deepwoken server-side behavioral validation
 
 This is the layer that matters most for NIGHTFALL. The server does not need to

@@ -130,7 +130,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <UACExecutionLevel>RequireAdministrator</UACExecutionLevel>
       <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>shlwapi.lib;d3d11.lib;freetype.lib;d3dx11.lib;dxgi.lib;blake3.lib;zstd_static.lib;ntdll.lib;winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>shlwapi.lib;d3d11.lib;freetype.lib;d3dx11.lib;dxgi.lib;blake3.lib;zstd_static.lib;ntdll.lib;winhttp.lib;mfplat.lib;mfreadwrite.lib;mfuuid.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <IgnoreSpecificDefaultLibraries>msvcrt.lib;msvcrtd.lib;zlib.lib;zlib1.lib;brotlicommon.lib;brotlidec.lib;brotlienc.lib;bz2.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
       <AdditionalOptions>/FORCE:MULTIPLE /ignore:4099 %(AdditionalOptions)</AdditionalOptions>
     </Link>
@@ -153,7 +153,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <UACExecutionLevel>RequireAdministrator</UACExecutionLevel>
       <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>shlwapi.lib;d3d11.lib;freetype.lib;d3dx11.lib;dxgi.lib;blake3.lib;zstd_static.lib;ntdll.lib;winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>shlwapi.lib;d3d11.lib;freetype.lib;d3dx11.lib;dxgi.lib;blake3.lib;zstd_static.lib;ntdll.lib;winhttp.lib;mfplat.lib;mfreadwrite.lib;mfuuid.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <IgnoreSpecificDefaultLibraries>msvcrt.lib;msvcrtd.lib;zlib.lib;zlib1.lib;brotlicommon.lib;brotlidec.lib;brotlienc.lib;bz2.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
       <AdditionalOptions>/FORCE:MULTIPLE /ignore:4099 %(AdditionalOptions) </AdditionalOptions>
     </Link>
@@ -205,6 +205,7 @@
     <ClCompile Include="src\features\menu\console\console.cpp" />
     <ClCompile Include="src\memory\memory.cpp" />
     <ClCompile Include="src\menu\menu.cpp" />
+    <ClCompile Include="src\menu\splash\splash.cpp" />
     <ClCompile Include="src\features\config\config.cpp" />
     <ClCompile Include="src\game\game.cpp" />
     <ClCompile Include="src\game\rescan\rescan.cpp" />
@@ -220,6 +221,9 @@
     <ClCompile Include="src\sdk\sdk.cpp" />
     <ClCompile Include="src\stb_image_impl.cpp" />
     <ClCompile Include="src\wallcheck\wallcheck.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="resources.rc" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ext\blake3\blake3.h" />
@@ -387,6 +391,7 @@
     <ClInclude Include="src\features\menu\console\console.h" />
     <ClInclude Include="src\memory\memory.h" />
     <ClInclude Include="src\menu\menu.h" />
+    <ClInclude Include="src\menu\splash\splash.h" />
     <ClInclude Include="src\features\config\config.h" />
     <ClInclude Include="src\game\game.h" />
     <ClInclude Include="src\game\rescan\rescan.h" />

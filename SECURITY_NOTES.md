@@ -54,14 +54,23 @@ network path.
    the machine-specific `claudeai.vcxproj.user` are excluded.
 6. **Console lifecycle.** The terminal is hidden only after menu/overlay setup
    succeeds. Offset prompts, version mismatches and startup failures keep it
-   visible. `config_version: 2` migrates old configs to the hidden-console
-   default once.
+   visible. `config_version: 3` migrates old configs to the hidden-console and
+   splash defaults once.
 7. **Deepwoken Server-Safe Mode.** Enabled by default. While Deepwoken is active
    it forces Input-Only, humanized timing and reaction misses, and switches off
    teleport farm, bring-mobs, noclip, speed, jump power, fly, no-fall, infinite
    jump, tickrate, gravity, no-jump-cooldown and freeze-player. It also clamps
    the attack interval to a human-plausible minimum. See
    `DEEPWOKEN_ANTICHEAT.md` for the risk table and limitations.
+8. **Local-only startup splash.** The Media Foundation player reads only files
+   inside the configured `splash/` folder. It is not given URLs, does not upload
+   anything and falls back to a procedural splash when a codec or file is
+   unavailable. `mfplat`, `mfreadwrite`, `mfuuid` and `ole32` are linked for this
+   local decoder only.
+9. **Overlay identity randomization.** The overlay window class and title are
+   generated per launch by default (`randomize_window_identity`). This reduces
+   casual window-list matching; it does not hide the process, its handle or its
+   imports and is not an anti-cheat bypass.
 
 ## Offset updater
 
@@ -130,5 +139,5 @@ the HTTPS fetch described above and does not grant remote control.
 SHA-256 of `NIGHTFALL.exe`:
 
 ```
-E14822B71A1BFE3AEE79957CA5FBB5ADBFE9C9770DFB63CE90B126A39BD7471A
+576D530749CB6018ADAFAA74824B944D093D1A77DF462FB5322643AAD4B030B2
 ```
