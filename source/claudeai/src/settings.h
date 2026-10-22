@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -13,155 +14,29 @@
 namespace settings
 {
 
-	namespace aimbot
+	namespace playerlist
 	{
 		inline bool enabled{ false };
-		inline int keybind{ 0 };
-		inline int activation_mode{ 1 };
+		inline int selected_index{ -1 };
+		inline std::uint64_t selected_address{ 0 };
+		inline std::string selected_name{};
 
-		inline int mode{ 1 };
-		// modes: 0=Mouse, 1=Camera, 2=Silent Aim [PF only]
+		inline bool is_spectating{ false };
+		inline std::string spectate_target_name{};
+		inline std::uint64_t original_camera_subject{ 0 };
 
-		inline int target_part{ 1 };
-		inline bool air_part_enabled{ false };
-		inline int air_part{ 1 };
+		inline math::vector3 saved_position{};
+		inline bool has_saved_position{ false };
 
-		inline float fov{ 100.f };
-		inline bool use_fov{ false };
-		inline bool draw_fov{ false };
-		inline float fov_circle_colour[4]{ 1.f, 1.f, 1.f, 1.f };
-		inline float fov_outline_colour[4]{ 0.f, 0.f, 0.f, 1.f };
+		inline std::unordered_set<std::string> whitelist{};
 
-		inline bool smoothing{ false };
-		inline float smoothingx{ 10.f };
-		inline float smoothingy{ 10.f };
-
-		inline bool enable_prediction{ false };
-		inline float prediction_x{ 10.f };
-		inline float prediction_y{ 10.f };
-
-		inline bool air_prediction_enabled{ false };
-		inline float air_prediction_x{ 10.f };
-		inline float air_prediction_y{ 10.f };
-
-		inline int smoothing_style{ 0 };
-
-		inline bool teamcheck{ false };
-		inline bool knock_check{ false };
-		inline bool sticky_aim{ false };
-
-		inline bool health_check_enabled{ false };
-		inline float min_health{ 0.0f };
-
-		namespace triggerbot
-		{
-			inline bool enabled{ false };
-			inline int keybind{ 0 };
-			inline int activation_mode{ 1 }; // 0=Toggle, 1=Hold, 2=Always
-			inline int fire_mode{ 0 }; // 0=Click, 1=Hold
-			inline float clicks_per_second{ 10.f };
-			inline float hold_duration{ 0.15f };
-			inline float reaction_ms{ 80.f };
-			inline float max_distance{ 300.f };
-			inline bool max_distance_enabled{ false };
-			inline bool wallcheck{ false };
-		}
-
-		inline bool offset_enabled{ false };
-		inline float offset_x{ 0.0f };
-		inline float offset_y{ 0.0f };
-
-		// PF Silent Aim settings
-		inline float ai_silent_y_offset{ 0.5f };   // upward offset in studs (head adjustment)
-
-	}
-
-	namespace rage
-	{
-		inline bool hitsounds{ false };
-		inline int hitsound_type{ 0 };
-		inline int hitsound_method{ 0 };
-		inline bool rapidfire{ false };
-		inline bool noclip{ false };
-		inline bool hit_tracers{ false };
-		inline float hit_tracers_color[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-		inline float hit_tracers_duration{ 1.0f };
-
-		namespace hipheight
-		{
-			inline bool enabled{ false };
-			inline float height{ 2.0f };
-		}
-
-		namespace hitbox_expander
-		{
-			inline bool enabled{ false };
-			inline int target_part{ 1 };
-			inline float size_x{ 2.2f };
-			inline float size_y{ 2.2f };
-			inline float size_z{ 1.2f };
-			inline bool knock_check{ false };
-		}
-
-		namespace spin360
-		{
-			inline bool enabled{ false };
-			inline float speed{ 5.0f };
-			inline int keybind{ 0 };
-			inline int activation_mode{ 1 };
-		}
-
-
-		namespace playerlist
-		{
-			inline bool enabled{ false };
-			inline int selected_index{ -1 };
-			inline std::uint64_t selected_address{ 0 };
-			inline std::string selected_name{};
-
-			inline bool is_spectating{ false };
-			inline std::string spectate_target_name{};
-			inline std::uint64_t original_camera_subject{ 0 };
-
-			inline math::vector3 saved_position{};
-			inline bool has_saved_position{ false };
-
-			inline std::unordered_set<std::string> whitelist{};
-
-			inline std::string target_name{};
-			inline std::uint64_t target_address{ 0 };
-		}
+		inline std::string target_name{};
+		inline std::uint64_t target_address{ 0 };
 
 		inline bool is_whitelisted(const std::string& name)
 		{
-			return playerlist::whitelist.count(name) > 0;
+			return whitelist.count(name) > 0;
 		}
-	}
-
-	namespace desync
-	{
-		inline bool enabled{ false };
-		inline int keybind{ 0 };
-		inline int keybind_mode{ 1 }; // 0=Toggle, 1=Hold, 2=Always
-
-		namespace visualizer
-		{
-			inline bool enabled{ false };
-			inline float color[4]{ 0.0f, 0.8f, 1.0f, 1.0f };
-			inline float thickness{ 2.0f };
-			inline bool pulse{ true };
-		}
-	}
-
-	namespace magicbullet
-	{
-		inline bool enabled{ false };
-		inline int keybind{ 0 };
-		inline int activation_mode{ 1 }; // 0=Toggle, 1=Hold, 2=Always
-		inline int target_source{ 2 };    // 0=Silent Aim, 1=Aimbot, 2=Auto (try both)
-		inline float offset_distance{ 5.0f }; // studs away from target to teleport
-		inline int hold_ms{ 50 };             // ms to stay at target position
-		inline int tp_iterations{ 8000 };     // write iterations for stable teleport
 	}
 
 	namespace custom_entities
@@ -191,63 +66,6 @@ namespace settings
 		inline bool show_custom_entities = false;
 		inline bool auto_refresh = false;
 		inline float refresh_rate = 0.005f;
-	}
-
-	namespace silentaim
-	{
-		inline bool enabled{ false };
-		inline int keybind{ 0 };
-		inline int activation_mode{ 1 };
-
-		inline int target_part{ 1 };
-
-		inline float fov{ 100.f };
-		inline bool use_fov{ false };
-		inline bool draw_fov{ false };
-		inline bool attach_fov_to_target{ false };
-		inline float fov_circle_colour[4]{ 1.f, 1.f, 1.f, 1.f };
-		inline float fov_outline_colour[4]{ 0.f, 0.f, 0.f, 1.f };
-
-		inline bool enable_prediction{ false };
-		inline float prediction_x{ 10.f };
-		inline float prediction_y{ 10.f };
-
-		inline bool sticky_aim{ false };
-		inline bool auto_switch{ false };
-		inline bool spoof_mouse{ true };
-		inline bool use_aimbot_target{ false };
-
-		inline bool teamcheck{ false };
-		inline bool guncheck{ false };
-		inline bool knock_check{ false };
-
-		inline int priorities{ 0 };
-		inline bool health_check_enabled{ false };
-		inline float min_health{ 0.0f };
-
-		inline bool hitchance_enabled{ false };
-		inline float hitchance{ 100.0f };
-
-		inline bool draw_target_dot{ false };
-		inline float target_dot_color[4]{ 1.f, 0.f, 0.f, 1.f };
-		inline float target_dot_size{ 4.0f };
-
-		inline bool draw_snap_line{ false };
-		inline float snap_line_color[4]{ 1.f, 1.f, 1.f, 1.f };
-
-		namespace triggerbot
-		{
-			inline bool enabled{ false };
-			inline int keybind{ 0 };
-			inline int activation_mode{ 1 }; // 0=Toggle, 1=Hold, 2=Always
-			inline int fire_mode{ 0 }; // 0=Click, 1=Hold
-			inline float clicks_per_second{ 10.f };
-			inline float hold_duration{ 0.15f };
-			inline float reaction_ms{ 80.f };
-			inline float max_distance{ 300.f };
-			inline bool max_distance_enabled{ false };
-			inline bool wallcheck{ false };
-		}
 	}
 
 	namespace visuals
@@ -342,9 +160,6 @@ namespace settings
 
 		inline bool debug_wallcheck{ false };
 
-		inline bool view_hitbox{ false };
-		inline float view_hitbox_color[4]{ 1.f, 0.f, 0.f, 1.f };
-
 		inline float fade_in_speed{ 5.0f };
 		inline float fade_out_speed{ 5.0f };
 
@@ -358,10 +173,6 @@ namespace settings
 
 		inline bool mm2_esp{ false };
 
-		inline bool hit_tracers_enabled{ false };
-		inline int hit_tracers_method{ 0 };
-		inline float hit_tracers_color[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-		inline float hit_tracers_duration{ 1.0f };
 	}
 
 	namespace movement
@@ -388,6 +199,21 @@ namespace settings
 			inline bool enabled{ false };
 		}
 
+		namespace noclip
+		{
+			inline bool enabled{ false };
+		}
+
+		namespace no_fall
+		{
+			inline bool enabled{ false };
+		}
+
+		namespace infinite_jump
+		{
+			inline bool enabled{ false };
+		}
+
 		namespace flyhack
 		{
 			inline bool enabled{ false };
@@ -401,19 +227,6 @@ namespace settings
 		{
 			inline bool enabled{ false };
 			inline float value{ 240.0f };
-		}
-
-		namespace orbit
-		{
-			inline bool enabled{ false };
-			inline int orbit_type{ 0 };
-			inline float speed{ 30.0f };
-			inline float radius{ 10.0f };
-			inline float height_offset{ 10.0f };
-			inline bool spectate_target{ false };
-			inline bool randomize{ false };
-			inline float randomize_x{ 5.0f };
-			inline float randomize_y{ 5.0f };
 		}
 
 		namespace gravity
@@ -461,7 +274,7 @@ namespace settings
 		inline bool watermark{ false };
 		inline bool streamproof{ false };
 		inline bool vsync{ false };
-		inline bool hide_console{ false };
+		inline std::atomic<bool> console_startup_complete{ false };
 		inline bool performance_mode{ false };
 	}
 
@@ -538,6 +351,7 @@ namespace settings
 		inline bool auto_parry{ false };
 		inline bool auto_dodge{ false };
 		inline bool auto_attack{ false };
+		inline bool m1_hold{ false };         // hold left mouse instead of clicking for auto attack
 		inline bool cue_reactions{ true };      // react to new attack/effect instances in Workspace.Live
 		inline bool spam_parry{ false };        // rhythm parry fallback
 		inline int  parry_delay_ms{ 90 };

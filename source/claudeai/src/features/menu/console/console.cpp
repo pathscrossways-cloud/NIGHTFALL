@@ -19,6 +19,11 @@ namespace menu
 			{
 				std::this_thread::sleep_for(50ms);
 
+				// Do not hide the terminal while startup is still running.
+				// Errors, offset validation and version prompts must stay visible.
+				if (!settings::menu::console_startup_complete)
+					continue;
+
 				bool should_hide = external_config::hide_console;
 
 				HWND console_window = GetConsoleWindow();

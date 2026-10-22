@@ -249,114 +249,6 @@ namespace config
 		write_bool(ss, "performance_mode", settings::menu::performance_mode);
 		ss << "  },\n";
 
-		ss << "  \"aimbot\": {\n";
-		write_bool(ss, "enabled", settings::aimbot::enabled);
-		write_int(ss, "keybind", settings::aimbot::keybind);
-		write_int(ss, "activation_mode", settings::aimbot::activation_mode);
-		write_int(ss, "mode", settings::aimbot::mode);
-		write_int(ss, "target_part", settings::aimbot::target_part);
-		write_float(ss, "fov", settings::aimbot::fov);
-		write_bool(ss, "use_fov", settings::aimbot::use_fov);
-		write_bool(ss, "draw_fov", settings::aimbot::draw_fov);
-		write_color(ss, "fov_circle_colour", settings::aimbot::fov_circle_colour);
-		write_color(ss, "fov_outline_colour", settings::aimbot::fov_outline_colour);
-		write_bool(ss, "smoothing", settings::aimbot::smoothing);
-		write_float(ss, "smoothingx", settings::aimbot::smoothingx);
-		write_float(ss, "smoothingy", settings::aimbot::smoothingy);
-		write_int(ss, "smoothing_style", settings::aimbot::smoothing_style);
-		write_bool(ss, "enable_prediction", settings::aimbot::enable_prediction);
-		write_float(ss, "prediction_x", settings::aimbot::prediction_x);
-		write_float(ss, "prediction_y", settings::aimbot::prediction_y);
-		write_bool(ss, "air_part_enabled", settings::aimbot::air_part_enabled);
-		write_int(ss, "air_part", settings::aimbot::air_part);
-		write_bool(ss, "air_prediction_enabled", settings::aimbot::air_prediction_enabled);
-		write_float(ss, "air_prediction_x", settings::aimbot::air_prediction_x);
-		write_float(ss, "air_prediction_y", settings::aimbot::air_prediction_y);
-		write_bool(ss, "teamcheck", settings::aimbot::teamcheck);
-		write_bool(ss, "knock_check", settings::aimbot::knock_check);
-		write_bool(ss, "sticky_aim", settings::aimbot::sticky_aim);
-		write_bool(ss, "health_check_enabled", settings::aimbot::health_check_enabled);
-		write_float(ss, "min_health", settings::aimbot::min_health);
-		write_bool(ss, "triggerbot_enabled", settings::aimbot::triggerbot::enabled);
-		write_int(ss, "triggerbot_keybind", settings::aimbot::triggerbot::keybind);
-		write_int(ss, "triggerbot_activation_mode", settings::aimbot::triggerbot::activation_mode);
-		write_int(ss, "triggerbot_fire_mode", settings::aimbot::triggerbot::fire_mode);
-		write_float(ss, "triggerbot_clicks_per_second", settings::aimbot::triggerbot::clicks_per_second);
-		write_float(ss, "triggerbot_hold_duration", settings::aimbot::triggerbot::hold_duration);
-		write_float(ss, "triggerbot_reaction_ms", settings::aimbot::triggerbot::reaction_ms);
-		write_bool(ss, "triggerbot_max_distance_enabled", settings::aimbot::triggerbot::max_distance_enabled);
-		write_float(ss, "triggerbot_max_distance", settings::aimbot::triggerbot::max_distance);
-		write_bool(ss, "triggerbot_wallcheck", settings::aimbot::triggerbot::wallcheck);
-		ss << "  },\n";
-
-		ss << "  \"silentaim\": {\n";
-		write_bool(ss, "enabled", settings::silentaim::enabled);
-		write_int(ss, "keybind", settings::silentaim::keybind);
-		write_int(ss, "activation_mode", settings::silentaim::activation_mode);
-		write_int(ss, "target_part", settings::silentaim::target_part);
-		write_float(ss, "fov", settings::silentaim::fov);
-		write_bool(ss, "use_fov", settings::silentaim::use_fov);
-		write_bool(ss, "draw_fov", settings::silentaim::draw_fov);
-		write_bool(ss, "attach_fov_to_target", settings::silentaim::attach_fov_to_target);
-		write_color(ss, "fov_circle_colour", settings::silentaim::fov_circle_colour);
-		write_color(ss, "fov_outline_colour", settings::silentaim::fov_outline_colour);
-		write_bool(ss, "enable_prediction", settings::silentaim::enable_prediction);
-		write_float(ss, "prediction_x", settings::silentaim::prediction_x);
-		write_float(ss, "prediction_y", settings::silentaim::prediction_y);
-		write_bool(ss, "sticky_aim", settings::silentaim::sticky_aim);
-		write_bool(ss, "auto_switch", settings::silentaim::auto_switch);
-		write_bool(ss, "spoof_mouse", settings::silentaim::spoof_mouse);
-		write_bool(ss, "use_aimbot_target", settings::silentaim::use_aimbot_target);
-		write_bool(ss, "teamcheck", settings::silentaim::teamcheck);
-		write_bool(ss, "guncheck", settings::silentaim::guncheck);
-		write_bool(ss, "knock_check", settings::silentaim::knock_check);
-		write_int(ss, "priorities", settings::silentaim::priorities);
-		write_bool(ss, "health_check_enabled", settings::silentaim::health_check_enabled);
-		write_float(ss, "min_health", settings::silentaim::min_health);
-		write_bool(ss, "hitchance_enabled", settings::silentaim::hitchance_enabled);
-		write_float(ss, "hitchance", settings::silentaim::hitchance);
-		write_bool(ss, "draw_target_dot", settings::silentaim::draw_target_dot);
-		write_color(ss, "target_dot_color", settings::silentaim::target_dot_color);
-		write_float(ss, "target_dot_size", settings::silentaim::target_dot_size);
-		write_bool(ss, "triggerbot_enabled", settings::silentaim::triggerbot::enabled);
-		write_int(ss, "triggerbot_keybind", settings::silentaim::triggerbot::keybind);
-		write_int(ss, "triggerbot_activation_mode", settings::silentaim::triggerbot::activation_mode);
-		write_int(ss, "triggerbot_fire_mode", settings::silentaim::triggerbot::fire_mode);
-		write_float(ss, "triggerbot_clicks_per_second", settings::silentaim::triggerbot::clicks_per_second);
-		write_float(ss, "triggerbot_hold_duration", settings::silentaim::triggerbot::hold_duration);
-		write_float(ss, "triggerbot_reaction_ms", settings::silentaim::triggerbot::reaction_ms);
-		write_bool(ss, "triggerbot_max_distance_enabled", settings::silentaim::triggerbot::max_distance_enabled);
-		write_float(ss, "triggerbot_max_distance", settings::silentaim::triggerbot::max_distance);
-		write_bool(ss, "triggerbot_wallcheck", settings::silentaim::triggerbot::wallcheck);
-		ss << "  },\n";
-
-		ss << "  \"rage\": {\n";
-		write_bool(ss, "hitsounds", settings::rage::hitsounds);
-		write_int(ss, "hitsound_type", settings::rage::hitsound_type);
-		write_bool(ss, "rapidfire", settings::rage::rapidfire);
-		write_bool(ss, "hipheight_enabled", settings::rage::hipheight::enabled);
-		write_float(ss, "hipheight_height", settings::rage::hipheight::height);
-		write_bool(ss, "spin360_enabled", settings::rage::spin360::enabled);
-		write_float(ss, "spin360_speed", settings::rage::spin360::speed);
-		write_int(ss, "spin360_keybind", settings::rage::spin360::keybind);
-		write_int(ss, "spin360_activation_mode", settings::rage::spin360::activation_mode);
-		write_bool(ss, "desync_enabled", settings::desync::enabled);
-		write_int(ss, "desync_keybind", settings::desync::keybind);
-		write_int(ss, "desync_keybind_mode", settings::desync::keybind_mode);
-		write_bool(ss, "desync_visualizer_enabled", settings::desync::visualizer::enabled);
-		write_color(ss, "desync_visualizer_color", settings::desync::visualizer::color);
-		write_float(ss, "desync_visualizer_thickness", settings::desync::visualizer::thickness);
-		write_bool(ss, "desync_visualizer_pulse", settings::desync::visualizer::pulse);
-		write_bool(ss, "magicbullet_enabled", settings::magicbullet::enabled);
-		write_int(ss, "magicbullet_keybind", settings::magicbullet::keybind);
-		write_int(ss, "magicbullet_activation_mode", settings::magicbullet::activation_mode);
-		write_int(ss, "magicbullet_target_source", settings::magicbullet::target_source);
-		write_float(ss, "magicbullet_offset_distance", settings::magicbullet::offset_distance);
-		write_int(ss, "magicbullet_hold_ms", settings::magicbullet::hold_ms);
-		write_int(ss, "magicbullet_tp_iterations", settings::magicbullet::tp_iterations);
-		write_bool(ss, "nojumpcooldown", settings::movement::nojumpcooldown::enabled);
-		ss << "  },\n";
-
 		ss << "  \"visuals\": {\n";
 		write_bool(ss, "enable_enemies", settings::visuals::enable_enemies);
 		write_bool(ss, "enable_client", settings::visuals::enable_client);
@@ -423,8 +315,6 @@ namespace config
 		write_bool(ss, "client_headless", settings::visuals::client_headless);
 		write_bool(ss, "client_korblox", settings::visuals::client_korblox);
 		write_bool(ss, "debug_wallcheck", settings::visuals::debug_wallcheck);
-		write_bool(ss, "view_hitbox", settings::visuals::view_hitbox);
-		write_color(ss, "view_hitbox_color", settings::visuals::view_hitbox_color);
 		write_float(ss, "fade_in_speed", settings::visuals::fade_in_speed);
 		write_float(ss, "fade_out_speed", settings::visuals::fade_out_speed);
 		ss << "  },\n";
@@ -454,13 +344,17 @@ namespace config
 		write_bool(ss, "enabled", settings::movement::tickrate::enabled);
 		write_float(ss, "value", settings::movement::tickrate::value);
 		ss << "    },\n";
-		ss << "    \"orbit\": {\n";
-		write_bool(ss, "enabled", settings::movement::orbit::enabled);
-		write_int(ss, "orbit_type", settings::movement::orbit::orbit_type);
-		write_float(ss, "speed", settings::movement::orbit::speed);
-		write_float(ss, "radius", settings::movement::orbit::radius);
-		write_float(ss, "height_offset", settings::movement::orbit::height_offset);
-		write_bool(ss, "spectate_target", settings::movement::orbit::spectate_target);
+		ss << "    \"nojumpcooldown\": {\n";
+		write_bool(ss, "enabled", settings::movement::nojumpcooldown::enabled);
+		ss << "    },\n";
+		ss << "    \"noclip\": {\n";
+		write_bool(ss, "enabled", settings::movement::noclip::enabled);
+		ss << "    },\n";
+		ss << "    \"no_fall\": {\n";
+		write_bool(ss, "enabled", settings::movement::no_fall::enabled);
+		ss << "    },\n";
+		ss << "    \"infinite_jump\": {\n";
+		write_bool(ss, "enabled", settings::movement::infinite_jump::enabled);
 		ss << "    }\n";
 		ss << "  },\n";
 
@@ -502,6 +396,7 @@ namespace config
 		write_bool(ss, "auto_parry", settings::deepwoken::auto_parry);
 		write_bool(ss, "auto_dodge", settings::deepwoken::auto_dodge);
 		write_bool(ss, "auto_attack", settings::deepwoken::auto_attack);
+		write_bool(ss, "m1_hold", settings::deepwoken::m1_hold);
 		write_bool(ss, "cue_reactions", settings::deepwoken::cue_reactions);
 		write_bool(ss, "spam_parry", settings::deepwoken::spam_parry);
 		write_int(ss, "parry_delay_ms", settings::deepwoken::parry_delay_ms);
@@ -564,64 +459,6 @@ namespace config
 		settings::menu::vsync = false;
 		settings::menu::performance_mode = false;
 
-		settings::aimbot::enabled = false;
-		settings::aimbot::keybind = 0;
-		settings::aimbot::activation_mode = 1;
-		settings::aimbot::mode = 1;
-		settings::aimbot::target_part = 1;
-		settings::aimbot::fov = 100.f;
-		settings::aimbot::use_fov = false;
-		settings::aimbot::draw_fov = false;
-		settings::aimbot::fov_circle_colour[0] = 1.f; settings::aimbot::fov_circle_colour[1] = 1.f; settings::aimbot::fov_circle_colour[2] = 1.f; settings::aimbot::fov_circle_colour[3] = 1.f;
-		settings::aimbot::fov_outline_colour[0] = 0.f; settings::aimbot::fov_outline_colour[1] = 0.f; settings::aimbot::fov_outline_colour[2] = 0.f; settings::aimbot::fov_outline_colour[3] = 1.f;
-		settings::aimbot::smoothing = false;
-		settings::aimbot::smoothingx = 10.f;
-		settings::aimbot::smoothingy = 10.f;
-		settings::aimbot::smoothing_style = 0;
-		settings::aimbot::enable_prediction = false;
-		settings::aimbot::prediction_x = 10.f;
-		settings::aimbot::prediction_y = 10.f;
-		settings::aimbot::air_part_enabled = false;
-		settings::aimbot::air_part = 1;
-		settings::aimbot::air_prediction_enabled = false;
-		settings::aimbot::air_prediction_x = 10.f;
-		settings::aimbot::air_prediction_y = 10.f;
-		settings::aimbot::teamcheck = false;
-		settings::aimbot::knock_check = false;
-		settings::aimbot::sticky_aim = false;
-		settings::aimbot::health_check_enabled = false;
-		settings::aimbot::min_health = 0.0f;
-		settings::silentaim::enabled = false;
-		settings::silentaim::keybind = 0;
-		settings::silentaim::activation_mode = 1;
-		settings::silentaim::target_part = 1;
-		settings::silentaim::fov = 100.f;
-		settings::silentaim::use_fov = false;
-		settings::silentaim::draw_fov = false;
-		settings::silentaim::fov_circle_colour[0] = 1.f; settings::silentaim::fov_circle_colour[1] = 1.f; settings::silentaim::fov_circle_colour[2] = 1.f; settings::silentaim::fov_circle_colour[3] = 1.f;
-		settings::silentaim::fov_outline_colour[0] = 0.f; settings::silentaim::fov_outline_colour[1] = 0.f; settings::silentaim::fov_outline_colour[2] = 0.f; settings::silentaim::fov_outline_colour[3] = 1.f;
-		settings::silentaim::enable_prediction = false;
-		settings::silentaim::prediction_x = 10.f;
-		settings::silentaim::prediction_y = 10.f;
-		settings::silentaim::sticky_aim = false;
-		settings::silentaim::auto_switch = false;
-		settings::silentaim::spoof_mouse = true;
-		settings::silentaim::use_aimbot_target = false;
-		settings::silentaim::teamcheck = false;
-		settings::silentaim::guncheck = false;
-		settings::silentaim::knock_check = false;
-		settings::silentaim::priorities = 0;
-		settings::silentaim::health_check_enabled = false;
-		settings::silentaim::min_health = 0.0f;
-		settings::silentaim::hitchance_enabled = false;
-		settings::silentaim::hitchance = 100.0f;
-
-		settings::rage::hitsounds = false;
-		settings::rage::hitsound_type = 0;
-		settings::rage::rapidfire = false;
-		settings::rage::hipheight::enabled = false;
-		settings::rage::hipheight::height = 2.0f;
-
 		settings::visuals::enable_enemies = false;
 		settings::visuals::enable_client = false;
 		settings::visuals::use_team_color = false;
@@ -683,8 +520,6 @@ namespace config
 		settings::visuals::client_flags = false;
 		settings::visuals::client_flags_state_colour[0] = 1.f; settings::visuals::client_flags_state_colour[1] = 1.f; settings::visuals::client_flags_state_colour[2] = 1.f; settings::visuals::client_flags_state_colour[3] = 1.f;
 		settings::visuals::debug_wallcheck = false;
-		settings::visuals::view_hitbox = false;
-		settings::visuals::view_hitbox_color[0] = 1.f; settings::visuals::view_hitbox_color[1] = 0.f; settings::visuals::view_hitbox_color[2] = 0.f; settings::visuals::view_hitbox_color[3] = 1.f;
 		settings::visuals::fade_in_speed = 5.0f;
 		settings::visuals::fade_out_speed = 5.0f;
 		settings::visuals::client_headless = false;
@@ -709,13 +544,10 @@ namespace config
 
 		settings::movement::tickrate::enabled = false;
 		settings::movement::tickrate::value = 240.0f;
-
-		settings::movement::orbit::enabled = false;
-		settings::movement::orbit::orbit_type = 0;
-		settings::movement::orbit::speed = 30.0f;
-		settings::movement::orbit::radius = 10.0f;
-		settings::movement::orbit::height_offset = 10.0f;
-		settings::movement::orbit::spectate_target = false;
+		settings::movement::nojumpcooldown::enabled = false;
+		settings::movement::noclip::enabled = false;
+		settings::movement::no_fall::enabled = false;
+		settings::movement::infinite_jump::enabled = false;
 
 		settings::lighting::fog::enabled = false;
 		settings::lighting::fog::fog_start = 0.0f;
@@ -734,6 +566,7 @@ namespace config
 		settings::deepwoken::auto_parry = false;
 		settings::deepwoken::auto_dodge = false;
 		settings::deepwoken::auto_attack = false;
+		settings::deepwoken::m1_hold = false;
 		settings::deepwoken::cue_reactions = true;
 		settings::deepwoken::spam_parry = false;
 		settings::deepwoken::parry_delay_ms = 90;
@@ -790,9 +623,6 @@ namespace config
 		reset_to_defaults();
 
 		std::string menu_section = extract_section(json, "menu");
-		std::string aimbot_section = extract_section(json, "aimbot");
-		std::string silentaim_section = extract_section(json, "silentaim");
-		std::string rage_section = extract_section(json, "rage");
 		std::string visuals_section = extract_section(json, "visuals");
 		std::string movement_section = extract_section(json, "movement");
 		std::string exploits_section = extract_section(json, "exploits");
@@ -802,7 +632,6 @@ namespace config
 		std::string speedhack_section = extract_section(movement_section, "speedhack");
 		std::string flyhack_section = extract_section(movement_section, "flyhack");
 		std::string tickrate_section = extract_section(movement_section, "tickrate");
-		std::string orbit_section = extract_section(movement_section, "orbit");
 		std::string jumphack_section = extract_section(movement_section, "jumphack");
 		std::string fog_section = extract_section(lighting_section, "fog");
 		std::string exposure_section = extract_section(lighting_section, "exposure");
@@ -829,119 +658,6 @@ namespace config
 			settings::menu::streamproof = read_bool(menu_section, "streamproof", settings::menu::streamproof);
 			settings::menu::vsync = read_bool(menu_section, "vsync", settings::menu::vsync);
 			settings::menu::performance_mode = read_bool(menu_section, "performance_mode", settings::menu::performance_mode);
-		}
-
-		if (!aimbot_section.empty())
-		{
-			settings::aimbot::enabled = read_bool(aimbot_section, "enabled", settings::aimbot::enabled);
-			settings::aimbot::keybind = read_int(aimbot_section, "keybind", settings::aimbot::keybind);
-			settings::aimbot::activation_mode = read_int(aimbot_section, "activation_mode", settings::aimbot::activation_mode);
-			settings::aimbot::mode = read_int(aimbot_section, "mode", settings::aimbot::mode);
-			settings::aimbot::target_part = read_int(aimbot_section, "target_part", settings::aimbot::target_part);
-			settings::aimbot::fov = read_float(aimbot_section, "fov", settings::aimbot::fov);
-			settings::aimbot::use_fov = read_bool(aimbot_section, "use_fov", settings::aimbot::use_fov);
-			settings::aimbot::draw_fov = read_bool(aimbot_section, "draw_fov", settings::aimbot::draw_fov);
-			read_color(aimbot_section, "fov_circle_colour", settings::aimbot::fov_circle_colour);
-			read_color(aimbot_section, "fov_outline_colour", settings::aimbot::fov_outline_colour);
-			settings::aimbot::smoothing = read_bool(aimbot_section, "smoothing", settings::aimbot::smoothing);
-			settings::aimbot::smoothingx = read_float(aimbot_section, "smoothingx", settings::aimbot::smoothingx);
-			settings::aimbot::smoothingy = read_float(aimbot_section, "smoothingy", settings::aimbot::smoothingy);
-			settings::aimbot::smoothing_style = read_int(aimbot_section, "smoothing_style", settings::aimbot::smoothing_style);
-			settings::aimbot::enable_prediction = read_bool(aimbot_section, "enable_prediction", settings::aimbot::enable_prediction);
-			settings::aimbot::prediction_x = read_float(aimbot_section, "prediction_x", settings::aimbot::prediction_x);
-			settings::aimbot::prediction_y = read_float(aimbot_section, "prediction_y", settings::aimbot::prediction_y);
-			settings::aimbot::air_part_enabled = read_bool(aimbot_section, "air_part_enabled", settings::aimbot::air_part_enabled);
-			settings::aimbot::air_part = read_int(aimbot_section, "air_part", settings::aimbot::air_part);
-			settings::aimbot::air_prediction_enabled = read_bool(aimbot_section, "air_prediction_enabled", settings::aimbot::air_prediction_enabled);
-			settings::aimbot::air_prediction_x = read_float(aimbot_section, "air_prediction_x", settings::aimbot::air_prediction_x);
-			settings::aimbot::air_prediction_y = read_float(aimbot_section, "air_prediction_y", settings::aimbot::air_prediction_y);
-			settings::aimbot::teamcheck = read_bool(aimbot_section, "teamcheck", settings::aimbot::teamcheck);
-			settings::aimbot::knock_check = read_bool(aimbot_section, "knock_check", settings::aimbot::knock_check);
-			settings::aimbot::sticky_aim = read_bool(aimbot_section, "sticky_aim", settings::aimbot::sticky_aim);
-			settings::aimbot::health_check_enabled = read_bool(aimbot_section, "health_check_enabled", settings::aimbot::health_check_enabled);
-			settings::aimbot::min_health = read_float(aimbot_section, "min_health", settings::aimbot::min_health);
-			settings::aimbot::triggerbot::enabled = read_bool(aimbot_section, "triggerbot_enabled", settings::aimbot::triggerbot::enabled);
-			settings::aimbot::triggerbot::keybind = read_int(aimbot_section, "triggerbot_keybind", settings::aimbot::triggerbot::keybind);
-			settings::aimbot::triggerbot::activation_mode = read_int(aimbot_section, "triggerbot_activation_mode", settings::aimbot::triggerbot::activation_mode);
-			settings::aimbot::triggerbot::fire_mode = read_int(aimbot_section, "triggerbot_fire_mode", settings::aimbot::triggerbot::fire_mode);
-			settings::aimbot::triggerbot::clicks_per_second = read_float(aimbot_section, "triggerbot_clicks_per_second", settings::aimbot::triggerbot::clicks_per_second);
-			settings::aimbot::triggerbot::hold_duration = read_float(aimbot_section, "triggerbot_hold_duration", settings::aimbot::triggerbot::hold_duration);
-			settings::aimbot::triggerbot::reaction_ms = read_float(aimbot_section, "triggerbot_reaction_ms", settings::aimbot::triggerbot::reaction_ms);
-			settings::aimbot::triggerbot::max_distance_enabled = read_bool(aimbot_section, "triggerbot_max_distance_enabled", settings::aimbot::triggerbot::max_distance_enabled);
-			settings::aimbot::triggerbot::max_distance = read_float(aimbot_section, "triggerbot_max_distance", settings::aimbot::triggerbot::max_distance);
-			settings::aimbot::triggerbot::wallcheck = read_bool(aimbot_section, "triggerbot_wallcheck", settings::aimbot::triggerbot::wallcheck);
-			}
-
-		if (!silentaim_section.empty())
-		{
-			settings::silentaim::enabled = read_bool(silentaim_section, "enabled", settings::silentaim::enabled);
-			settings::silentaim::keybind = read_int(silentaim_section, "keybind", settings::silentaim::keybind);
-			settings::silentaim::activation_mode = read_int(silentaim_section, "activation_mode", settings::silentaim::activation_mode);
-			settings::silentaim::target_part = read_int(silentaim_section, "target_part", settings::silentaim::target_part);
-			settings::silentaim::fov = read_float(silentaim_section, "fov", settings::silentaim::fov);
-			settings::silentaim::use_fov = read_bool(silentaim_section, "use_fov", settings::silentaim::use_fov);
-			settings::silentaim::draw_fov = read_bool(silentaim_section, "draw_fov", settings::silentaim::draw_fov);
-			settings::silentaim::attach_fov_to_target = read_bool(silentaim_section, "attach_fov_to_target", settings::silentaim::attach_fov_to_target);
-			read_color(silentaim_section, "fov_circle_colour", settings::silentaim::fov_circle_colour);
-			read_color(silentaim_section, "fov_outline_colour", settings::silentaim::fov_outline_colour);
-			settings::silentaim::enable_prediction = read_bool(silentaim_section, "enable_prediction", settings::silentaim::enable_prediction);
-			settings::silentaim::prediction_x = read_float(silentaim_section, "prediction_x", settings::silentaim::prediction_x);
-			settings::silentaim::prediction_y = read_float(silentaim_section, "prediction_y", settings::silentaim::prediction_y);
-			settings::silentaim::sticky_aim = read_bool(silentaim_section, "sticky_aim", settings::silentaim::sticky_aim);
-			settings::silentaim::auto_switch = read_bool(silentaim_section, "auto_switch", settings::silentaim::auto_switch);
-			settings::silentaim::spoof_mouse = read_bool(silentaim_section, "spoof_mouse", settings::silentaim::spoof_mouse);
-			settings::silentaim::use_aimbot_target = read_bool(silentaim_section, "use_aimbot_target", settings::silentaim::use_aimbot_target);
-			settings::silentaim::teamcheck = read_bool(silentaim_section, "teamcheck", settings::silentaim::teamcheck);
-			settings::silentaim::guncheck = read_bool(silentaim_section, "guncheck", settings::silentaim::guncheck);
-			settings::silentaim::knock_check = read_bool(silentaim_section, "knock_check", settings::silentaim::knock_check);
-			settings::silentaim::priorities = read_int(silentaim_section, "priorities", settings::silentaim::priorities);
-			settings::silentaim::health_check_enabled = read_bool(silentaim_section, "health_check_enabled", settings::silentaim::health_check_enabled);
-			settings::silentaim::hitchance_enabled = read_bool(silentaim_section, "hitchance_enabled", settings::silentaim::hitchance_enabled);
-			settings::silentaim::hitchance = read_float(silentaim_section, "hitchance", settings::silentaim::hitchance);
-			settings::silentaim::min_health = read_float(silentaim_section, "min_health", settings::silentaim::min_health);
-			settings::silentaim::draw_target_dot = read_bool(silentaim_section, "draw_target_dot", settings::silentaim::draw_target_dot);
-			read_color(silentaim_section, "target_dot_color", settings::silentaim::target_dot_color);
-			settings::silentaim::target_dot_size = read_float(silentaim_section, "target_dot_size", settings::silentaim::target_dot_size);
-			settings::silentaim::draw_snap_line = read_bool(silentaim_section, "draw_snap_line", settings::silentaim::draw_snap_line);
-			read_color(silentaim_section, "snap_line_color", settings::silentaim::snap_line_color);
-			settings::silentaim::triggerbot::enabled = read_bool(silentaim_section, "triggerbot_enabled", settings::silentaim::triggerbot::enabled);
-			settings::silentaim::triggerbot::keybind = read_int(silentaim_section, "triggerbot_keybind", settings::silentaim::triggerbot::keybind);
-			settings::silentaim::triggerbot::activation_mode = read_int(silentaim_section, "triggerbot_activation_mode", settings::silentaim::triggerbot::activation_mode);
-			settings::silentaim::triggerbot::fire_mode = read_int(silentaim_section, "triggerbot_fire_mode", settings::silentaim::triggerbot::fire_mode);
-			settings::silentaim::triggerbot::clicks_per_second = read_float(silentaim_section, "triggerbot_clicks_per_second", settings::silentaim::triggerbot::clicks_per_second);
-			settings::silentaim::triggerbot::hold_duration = read_float(silentaim_section, "triggerbot_hold_duration", settings::silentaim::triggerbot::hold_duration);
-			settings::silentaim::triggerbot::reaction_ms = read_float(silentaim_section, "triggerbot_reaction_ms", settings::silentaim::triggerbot::reaction_ms);
-			settings::silentaim::triggerbot::max_distance_enabled = read_bool(silentaim_section, "triggerbot_max_distance_enabled", settings::silentaim::triggerbot::max_distance_enabled);
-			settings::silentaim::triggerbot::max_distance = read_float(silentaim_section, "triggerbot_max_distance", settings::silentaim::triggerbot::max_distance);
-			settings::silentaim::triggerbot::wallcheck = read_bool(silentaim_section, "triggerbot_wallcheck", settings::silentaim::triggerbot::wallcheck);
-		}
-
-		if (!rage_section.empty())
-		{
-			settings::rage::hitsounds = read_bool(rage_section, "hitsounds", settings::rage::hitsounds);
-			settings::rage::hitsound_type = read_int(rage_section, "hitsound_type", settings::rage::hitsound_type);
-			settings::rage::rapidfire = read_bool(rage_section, "rapidfire", settings::rage::rapidfire);
-			settings::rage::hipheight::enabled = read_bool(rage_section, "hipheight_enabled", settings::rage::hipheight::enabled);
-			settings::rage::hipheight::height = read_float(rage_section, "hipheight_height", settings::rage::hipheight::height);
-			settings::rage::spin360::enabled = read_bool(rage_section, "spin360_enabled", settings::rage::spin360::enabled);
-			settings::rage::spin360::speed = read_float(rage_section, "spin360_speed", settings::rage::spin360::speed);
-			settings::rage::spin360::keybind = read_int(rage_section, "spin360_keybind", settings::rage::spin360::keybind);
-			settings::rage::spin360::activation_mode = read_int(rage_section, "spin360_activation_mode", settings::rage::spin360::activation_mode);
-			settings::desync::enabled = read_bool(rage_section, "desync_enabled", settings::desync::enabled);
-			settings::desync::keybind = read_int(rage_section, "desync_keybind", settings::desync::keybind);
-			settings::desync::keybind_mode = read_int(rage_section, "desync_keybind_mode", settings::desync::keybind_mode);
-			settings::desync::visualizer::enabled = read_bool(rage_section, "desync_visualizer_enabled", settings::desync::visualizer::enabled);
-			read_color(rage_section, "desync_visualizer_color", settings::desync::visualizer::color);
-			settings::desync::visualizer::thickness = read_float(rage_section, "desync_visualizer_thickness", settings::desync::visualizer::thickness);
-			settings::desync::visualizer::pulse = read_bool(rage_section, "desync_visualizer_pulse", settings::desync::visualizer::pulse);
-			settings::magicbullet::enabled = read_bool(rage_section, "magicbullet_enabled", settings::magicbullet::enabled);
-			settings::magicbullet::keybind = read_int(rage_section, "magicbullet_keybind", settings::magicbullet::keybind);
-			settings::magicbullet::activation_mode = read_int(rage_section, "magicbullet_activation_mode", settings::magicbullet::activation_mode);
-			settings::magicbullet::target_source = read_int(rage_section, "magicbullet_target_source", settings::magicbullet::target_source);
-			settings::magicbullet::offset_distance = read_float(rage_section, "magicbullet_offset_distance", settings::magicbullet::offset_distance);
-			settings::magicbullet::hold_ms = read_int(rage_section, "magicbullet_hold_ms", settings::magicbullet::hold_ms);
-			settings::magicbullet::tp_iterations = read_int(rage_section, "magicbullet_tp_iterations", settings::magicbullet::tp_iterations);
-			settings::movement::nojumpcooldown::enabled = read_bool(rage_section, "nojumpcooldown", settings::movement::nojumpcooldown::enabled);
 		}
 
 		if (!visuals_section.empty())
@@ -1020,8 +736,6 @@ namespace config
 			settings::visuals::client_headless = read_bool(visuals_section, "client_headless", settings::visuals::client_headless);
 			settings::visuals::client_korblox = read_bool(visuals_section, "client_korblox", settings::visuals::client_korblox);
 			settings::visuals::debug_wallcheck = read_bool(visuals_section, "debug_wallcheck", settings::visuals::debug_wallcheck);
-			settings::visuals::view_hitbox = read_bool(visuals_section, "view_hitbox", settings::visuals::view_hitbox);
-			read_color(visuals_section, "view_hitbox_color", settings::visuals::view_hitbox_color);
 			settings::visuals::fade_in_speed = read_float(visuals_section, "fade_in_speed", settings::visuals::fade_in_speed);
 			settings::visuals::fade_out_speed = read_float(visuals_section, "fade_out_speed", settings::visuals::fade_out_speed);
 		}
@@ -1058,14 +772,28 @@ namespace config
 			settings::movement::tickrate::value = read_float(tickrate_section, "value", settings::movement::tickrate::value);
 		}
 
-		if (!orbit_section.empty())
+		std::string nojumpcooldown_section = extract_section(movement_section, "nojumpcooldown");
+		if (!nojumpcooldown_section.empty())
 		{
-			settings::movement::orbit::enabled = read_bool(orbit_section, "enabled", settings::movement::orbit::enabled);
-			settings::movement::orbit::orbit_type = read_int(orbit_section, "orbit_type", settings::movement::orbit::orbit_type);
-			settings::movement::orbit::speed = read_float(orbit_section, "speed", settings::movement::orbit::speed);
-			settings::movement::orbit::radius = read_float(orbit_section, "radius", settings::movement::orbit::radius);
-			settings::movement::orbit::height_offset = read_float(orbit_section, "height_offset", settings::movement::orbit::height_offset);
-			settings::movement::orbit::spectate_target = read_bool(orbit_section, "spectate_target", settings::movement::orbit::spectate_target);
+			settings::movement::nojumpcooldown::enabled = read_bool(nojumpcooldown_section, "enabled", settings::movement::nojumpcooldown::enabled);
+		}
+
+		std::string noclip_section = extract_section(movement_section, "noclip");
+		if (!noclip_section.empty())
+		{
+			settings::movement::noclip::enabled = read_bool(noclip_section, "enabled", settings::movement::noclip::enabled);
+		}
+
+		std::string no_fall_section = extract_section(movement_section, "no_fall");
+		if (!no_fall_section.empty())
+		{
+			settings::movement::no_fall::enabled = read_bool(no_fall_section, "enabled", settings::movement::no_fall::enabled);
+		}
+
+		std::string infinite_jump_section = extract_section(movement_section, "infinite_jump");
+		if (!infinite_jump_section.empty())
+		{
+			settings::movement::infinite_jump::enabled = read_bool(infinite_jump_section, "enabled", settings::movement::infinite_jump::enabled);
 		}
 
 		std::string antiafk_section = extract_section(exploits_section, "antiafk");
@@ -1114,6 +842,7 @@ namespace config
 			settings::deepwoken::auto_parry = read_bool(dw_combat_section, "auto_parry", settings::deepwoken::auto_parry);
 			settings::deepwoken::auto_dodge = read_bool(dw_combat_section, "auto_dodge", settings::deepwoken::auto_dodge);
 			settings::deepwoken::auto_attack = read_bool(dw_combat_section, "auto_attack", settings::deepwoken::auto_attack);
+		settings::deepwoken::m1_hold = read_bool(dw_combat_section, "m1_hold", settings::deepwoken::m1_hold);
 			settings::deepwoken::cue_reactions = read_bool(dw_combat_section, "cue_reactions", settings::deepwoken::cue_reactions);
 			settings::deepwoken::spam_parry = read_bool(dw_combat_section, "spam_parry", settings::deepwoken::spam_parry);
 			settings::deepwoken::parry_delay_ms = read_int(dw_combat_section, "parry_delay_ms", settings::deepwoken::parry_delay_ms);
@@ -1210,9 +939,10 @@ void external_config::ensure()
 	if (!fs::exists(path))
 	{
 		nlohmann::json j;
+		j["config_version"] = 2;
 		j["cheat_name"] = "NIGHTFALL";
 		j["autoload_config"] = "";
-		j["hide_console"] = false;
+		j["hide_console"] = true;
 		j["offsets_auto_update"] = true;
 		j["offsets_provider_url"] = "https://offsets.imtheo.lol/offsets.json";
 
@@ -1236,6 +966,12 @@ void external_config::load()
 	try
 	{
 		nlohmann::json j = nlohmann::json::parse(f);
+		f.close();
+
+		// v2: the terminal window is hidden automatically after a successful
+		// startup. Migrate existing configs that still carry the old default.
+		const int config_version = j.value("config_version", 1);
+		const bool migrate_console = config_version < 2;
 
 		if (j.contains("cheat_name") && j["cheat_name"].is_string())
 			external_config::cheat_name = j["cheat_name"].get<std::string>();
@@ -1243,7 +979,9 @@ void external_config::load()
 		if (j.contains("autoload_config") && j["autoload_config"].is_string())
 			external_config::autoload_config = j["autoload_config"].get<std::string>();
 
-		if (j.contains("hide_console") && j["hide_console"].is_boolean())
+		if (migrate_console)
+			external_config::hide_console = true;
+		else if (j.contains("hide_console") && j["hide_console"].is_boolean())
 			external_config::hide_console = j["hide_console"].get<bool>();
 
 		if (j.contains("offsets_auto_update") && j["offsets_auto_update"].is_boolean())
@@ -1252,6 +990,8 @@ void external_config::load()
 		if (j.contains("offsets_provider_url") && j["offsets_provider_url"].is_string())
 			external_config::offsets_provider_url = j["offsets_provider_url"].get<std::string>();
 
+		if (migrate_console)
+			external_config::save();
 	}
 	catch (...) {}
 }
@@ -1262,6 +1002,7 @@ void external_config::save()
 
 	std::string path = "configs\\external\\config.json";
 	nlohmann::json j;
+	j["config_version"] = 2;
 	j["cheat_name"] = external_config::cheat_name;
 	j["autoload_config"] = external_config::autoload_config;
 	j["hide_console"] = external_config::hide_console;

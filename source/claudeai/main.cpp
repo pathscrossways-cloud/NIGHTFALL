@@ -231,20 +231,7 @@ int main(int argc, char** argv)
     }
 
     std::thread(AutoRescanHandler).detach();
-    std::thread(aimbot::run).detach();
-    std::thread(silentaim::run).detach();
-    std::thread(triggerbot::run_aimbot).detach();
-    std::thread(triggerbot::run_silentaim).detach();
-    std::thread(rage::hitsounds_detector_thread).detach();
-    std::thread(rage::hittracers_detector_thread).detach();
-    std::thread(rage::orbit::run).detach();
-    std::thread(rage::rapidfire::run).detach();
-    std::thread(rage::hitbox_expander::run).detach();
-    std::thread(rage::spin360::run).detach();
-    rage::desync::initialize();
-    std::thread(rage::magicbullet::run).detach();
-    std::thread(rage::noclip::run).detach();
-    std::thread(rage::hipheight::run).detach();
+    std::thread(movement::noclip::run).detach();
     std::thread(movement::run).detach();
     std::thread(movement::gravity::run).detach();
     std::thread(lighting::fog::run).detach();
@@ -306,6 +293,11 @@ int main(int argc, char** argv)
         std::cin.get();
         return 1;
     }
+
+    // Startup finished. The console monitor thread hides the terminal window
+    // from this point on when hide_console is enabled (default). Keeping the
+    // flag here means startup errors and version prompts stay visible.
+    settings::menu::console_startup_complete = true;
 
     static auto last_pid_check = std::chrono::steady_clock::now();
 

@@ -2,6 +2,13 @@
 
 ## Result
 
+This build is Deepwoken-only: the old shooter modules (aimbot, silent aim,
+triggerbot, magic bullet, rapid fire, orbit, spinbot, desync, hitbox expander,
+hitsounds and hit tracers) have been removed from the source tree and the
+project file. The remaining combat code is external timing/input assistance for
+Deepwoken.
+
+
 The archive does **not** contain a RAT. The original tree, the rebuilt sources and
 the shipped `NIGHTFALL.exe` were checked for remote-access behaviour; nothing was
 found.
@@ -44,6 +51,10 @@ network path.
    code.
 5. **Distribution cleanup.** `.vs`, `build/`, the old intermediate directory and
    the machine-specific `claudeai.vcxproj.user` are excluded.
+6. **Console lifecycle.** The terminal is hidden only after menu/overlay setup
+   succeeds. Offset prompts, version mismatches and startup failures keep it
+   visible. `config_version: 2` migrates old configs to the hidden-console
+   default once.
 
 ## Offset updater
 
@@ -104,5 +115,5 @@ the HTTPS fetch described above and does not grant remote control.
 SHA-256 of `NIGHTFALL.exe`:
 
 ```
-20CA3E3AFB196C175B704914383081B35A57995FCC07CEAFFAE592637F82198E
+CB1A5560611A705AB130511BC35260039AF1AA647C47D36C37D01A9C03C1CF14
 ```

@@ -110,6 +110,32 @@ namespace
 		SendInput(1, &input, sizeof(INPUT));
 	}
 
+	bool g_left_down = false;
+
+	void mouse_left_down()
+	{
+		if (g_left_down)
+			return;
+
+		INPUT input{};
+		input.type = INPUT_MOUSE;
+		input.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+		SendInput(1, &input, sizeof(INPUT));
+		g_left_down = true;
+	}
+
+	void mouse_left_up()
+	{
+		if (!g_left_down)
+			return;
+
+		INPUT input{};
+		input.type = INPUT_MOUSE;
+		input.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+		SendInput(1, &input, sizeof(INPUT));
+		g_left_down = false;
+	}
+
 	HWND g_roblox_window = nullptr;
 	std::uint64_t g_last_window_lookup = 0;
 
@@ -353,6 +379,56 @@ namespace
 
 		const std::uintptr_t primitive = memory->read<std::uintptr_t>(hrp + Offsets::BasePart::Primitive);
 		teleport_primitive(primitive, target);
+	}
+
+	// Deepwoken movement helpers ported from the Project Rain movement tab.
+	// They are intentionally opt-in because both touch replicated state.
+	void movement_tick()
+	{
+		if (settings::deepwoken::input_only)
+			return;
+
+		const bool no_fall = settings::movement::no_fall::enabled;
+		const bool infinite_jump = settings::movement::infinite_jump::enabled;
+		if (!no_fall && !infinite_jump)
+			return;
+
+		const std::uint64_t hrp = local_hrp_address();
+		std::uint64_t humanoid = 0;
+		{
+			std::lock_guard<std::mutex> lock(cache::mtx);
+			humanoid = cache::cached_local_player.humanoid.address;
+		}
+
+		if (no_fall && hrp && !settings::movement::flyhack::enabled)
+		{
+			const std::uintptr_t primitive = memory->read<std::uintptr_t>(hrp + Offsets::BasePart::Primitive);
+			if (primitive)
+			{
+				math::vector3 velocity = memory->read<math::vector3>(
+					primitive + Offsets::Primitive::AssemblyLinearVelocity);
+
+				if (std::isfinite(velocity.y) && velocity.y < -55.0f)
+				{
+					// Kill lethal fall speed but leave normal jumps alone.
+					velocity.y = -12.0f;
+					for (int i = 0; i < 3; ++i)
+					{
+						memory->write<math::vector3>(
+							primitive + Offsets::Primitive::AssemblyLinearVelocity,
+							velocity);
+					}
+				}
+			}
+		}
+
+		if (infinite_jump && humanoid && input_allowed()
+			&& (GetAsyncKeyState(VK_SPACE) & 0x8000) != 0)
+		{
+			// Humanoid.Jump is consumed by the state machine; re-writing it while
+			// SPACE is held lets the player jump again as soon as they touch down.
+			memory->write<bool>(humanoid + Offsets::Humanoid::Jump, true);
+		}
 	}
 
 	bool camera_forward(math::vector3& forward)
@@ -655,7 +731,10 @@ namespace
 		const bool allowed = input_allowed();
 
 		if (!allowed)
+		{
+			mouse_left_up();
 			return;
+		}
 
 		float nearest_distance = -1.f;
 		deepwoken::entity_t* target = nearest_mob(s, settings::deepwoken::combat_range, nearest_distance);
@@ -716,16 +795,35 @@ namespace
 
 			if (attack_target && attack_distance >= 0.f)
 			{
-				const int interval = settings::deepwoken::legit_mode
-					? settings::deepwoken::attack_interval_ms + random_int(-20, 35)
-					: settings::deepwoken::attack_interval_ms;
-
-				if (now - g_last_attack >= static_cast<std::uint64_t>((std::max)(60, interval)))
+				if (settings::deepwoken::m1_hold)
 				{
-					click_left(14);
-					g_last_attack = now;
+					// Deepwoken M1-hold: keep the left button down while a target
+					// is in range. Released below when the target disappears.
+					mouse_left_down();
+				}
+				else
+				{
+					mouse_left_up();
+
+					const int interval = settings::deepwoken::legit_mode
+						? settings::deepwoken::attack_interval_ms + random_int(-20, 35)
+						: settings::deepwoken::attack_interval_ms;
+
+					if (now - g_last_attack >= static_cast<std::uint64_t>((std::max)(60, interval)))
+					{
+						click_left(14);
+						g_last_attack = now;
+					}
 				}
 			}
+			else
+			{
+				mouse_left_up();
+			}
+		}
+		else
+		{
+			mouse_left_up();
 		}
 
 		// Teleport farm.
@@ -999,6 +1097,7 @@ namespace
 			&& !settings::deepwoken::bring_mobs)
 		{
 			g_pending.clear();
+			mouse_left_up();
 			return;
 		}
 
@@ -1009,12 +1108,14 @@ namespace
 			&& (s.local_health / s.local_max_health) * 100.f <= settings::deepwoken::panic_health)
 		{
 			g_pending.clear();
+			mouse_left_up();
 			return;
 		}
 
 		if (!input_allowed())
 		{
 			g_pending.clear();
+			mouse_left_up();
 			return;
 		}
 
@@ -1211,9 +1312,12 @@ namespace deepwoken
 		{
 			if (!active())
 			{
+				mouse_left_up();
 				sleep_ms(750);
 				continue;
 			}
+
+			movement_tick();
 
 			const std::uint64_t now = now_ms();
 
@@ -1315,6 +1419,12 @@ namespace deepwoken
 					ImGui::SetTooltip("Watches new Workspace.Live effect objects (SpikeStabEff, HitTendril, slashes, casts) and reacts after a timing delay.");
 
 				ImAdd::CheckBox("Auto Attack (M1)", &settings::deepwoken::auto_attack);
+				if (settings::deepwoken::auto_attack)
+				{
+					ImAdd::CheckBox("M1 Hold (no click spam)", &settings::deepwoken::m1_hold);
+					if (ImGui::IsItemHovered())
+						ImGui::SetTooltip("Holds the left mouse button while a target is in attack range instead of clicking at an interval.");
+				}
 				ImAdd::SliderFloat("Combat Range", &settings::deepwoken::combat_range, 5.f, 150.f, "%.0f");
 				ImAdd::SliderFloat("Attack Range", &settings::deepwoken::attack_range, 3.f, 40.f, "%.0f");
 				ImAdd::SliderInt("Attack Interval", &settings::deepwoken::attack_interval_ms, 40, 800, "%d ms");
@@ -1323,6 +1433,7 @@ namespace deepwoken
 				ImGui::Spacing();
 				ImGui::TextDisabled("Cue delays use the reference timings:");
 				ImGui::TextDisabled("SpikeStabEff -> parry @ ~0.60s, HitTendril -> dodge @ ~0.59s");
+				ImGui::TextDisabled("No Fall and Infinite Jump are in the Movement tab.");
 			}
 			else if (subtab == 1)
 			{

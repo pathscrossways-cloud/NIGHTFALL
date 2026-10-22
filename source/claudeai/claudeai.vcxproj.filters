@@ -99,9 +99,6 @@
     <ClCompile Include="src\render\textures\texture.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\features\aimbot\aimbot.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="src\features\deepwoken\deepwoken.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -121,12 +118,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\features\movement\tickrate\tickrate.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\silentaim\silentaim.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\triggerbot\triggerbot.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\game\rescan\rescan.cpp">
@@ -156,37 +147,13 @@
     <ClCompile Include="src\features\avatarmanager\avatarmanager.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\features\rage\hbe\hitbox_expander.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\rage\hitsound\hitsounds.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\rage\hittracers\hittracers.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="src\features\exploits\headless\headless.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\features\exploits\korblox\korblox.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\features\rage\noclip\noclip.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\rage\orbit\orbit.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\rage\rapidfire\rapidfire.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\rage\spin360\spin360.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\rage\desync\desync.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\rage\magicbullet\magicbullet.cpp">
+    <ClCompile Include="src\features\movement\noclip\noclip.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\features\lighting\clocktime\clocktime.cpp">
@@ -202,9 +169,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\features\movement\jump\jump.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\rage\hipheight\hipheight.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\features\movement\gravity\gravity.cpp">
@@ -539,9 +503,6 @@
     <ClInclude Include="src\render\textures\texture.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\aimbot\aimbot.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="src\features\deepwoken\deepwoken.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -564,9 +525,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\features\movement\tickrate\tickrate.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\silentaim\silentaim.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\game\rescan\rescan.h">
@@ -731,37 +689,13 @@
     <ClInclude Include="src\features\avatarmanager\avatarmanager.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\rage\hbe\hitbox_expander.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\rage\hitsound\hitsounds.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\rage\hittracers\hittracers.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="src\features\exploits\headless\headless.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\features\exploits\korblox\korblox.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\rage\noclip\noclip.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\rage\orbit\orbit.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\rage\rapidfire\rapidfire.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\rage\spin360\spin360.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\rage\desync\desync.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\rage\magicbullet\magicbullet.h">
+    <ClInclude Include="src\features\movement\noclip\noclip.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ext\font\arial.h">
@@ -779,9 +713,6 @@
     <ClInclude Include="ext\imgui\resources\fonts\font_montserrat_medium.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="ext\hitsounds.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="src\features\lighting\exposure\exposure.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -789,9 +720,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\features\movement\jump\jump.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\rage\hipheight\hipheight.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\features\movement\gravity\gravity.h">

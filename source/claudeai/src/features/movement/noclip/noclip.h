@@ -1,10 +1,9 @@
 #pragma once
 
-namespace rage
+namespace movement
 {
-	namespace hipheight
+	namespace noclip
 	{
 		void run();
 	}
 }
-

@@ -11,7 +11,7 @@
 #include <chrono>
 #include <mutex>
 
-void rage::noclip::run()
+void movement::noclip::run()
 {
 	while (true)
 	{
@@ -35,7 +35,7 @@ void rage::noclip::run()
 				continue;
 			}
 
-			if (settings::rage::noclip)
+			if (settings::movement::noclip::enabled)
 			{
 				for (const auto& part_pair : local.parts)
 				{

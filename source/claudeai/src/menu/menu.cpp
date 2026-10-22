@@ -27,7 +27,6 @@
 #include <memory/memory.h>
 #include <game/game.h>
 #include <Offsets/Offsets.hpp>
-#include <features/aimbot/aimbot.h>
 #include <features/avatarmanager/avatarmanager.h>
 #include <render/render.h>
 #include "../../render/3d/main_api.hpp"
@@ -441,15 +440,9 @@ void Menu::DrawKeybindList()
             entries.push_back({ name, key, mode });
     };
 
-    add("Aimbot", settings::aimbot::enabled, settings::aimbot::keybind, settings::aimbot::activation_mode);
-    add("Silent Aim", settings::silentaim::enabled, settings::silentaim::keybind, settings::silentaim::activation_mode);
-    add("Triggerbot", settings::silentaim::triggerbot::enabled, settings::silentaim::triggerbot::keybind, settings::silentaim::triggerbot::activation_mode);
     add("Speedhack", settings::movement::speedhack::enabled, settings::movement::speedhack::keybind, settings::movement::speedhack::activation_mode);
     add("Jump Power", settings::movement::jumphack::enabled, settings::movement::jumphack::keybind, settings::movement::jumphack::activation_mode);
     add("Fly", settings::movement::flyhack::enabled, settings::movement::flyhack::keybind, settings::movement::flyhack::activation_mode);
-    add("Spin 360", settings::rage::spin360::enabled, settings::rage::spin360::keybind, settings::rage::spin360::activation_mode);
-    add("Desync", settings::desync::enabled, settings::desync::keybind, settings::desync::keybind_mode);
-    add("Magic Bullet", settings::magicbullet::enabled, settings::magicbullet::keybind, settings::magicbullet::activation_mode);
     add("Freeze Player", settings::exploits::freezeplayer::enabled, settings::exploits::freezeplayer::keybind, settings::exploits::freezeplayer::activation_mode);
 
     if (entries.empty())
@@ -575,19 +568,9 @@ void Menu::HandlePanicKey()
 
     if (is_down && !was_down)
     {
-        settings::aimbot::enabled = false;
-        settings::silentaim::enabled = false;
-        settings::silentaim::triggerbot::enabled = false;
-
-        settings::rage::hitsounds = false;
-        settings::rage::rapidfire = false;
-        settings::rage::noclip = false;
-        settings::rage::hit_tracers = false;
-        settings::rage::hitbox_expander::enabled = false;
-        settings::rage::spin360::enabled = false;
-        settings::desync::enabled = false;
-        settings::magicbullet::enabled = false;
-
+        settings::movement::noclip::enabled = false;
+        settings::movement::no_fall::enabled = false;
+        settings::movement::infinite_jump::enabled = false;
         settings::movement::speedhack::enabled = false;
         settings::movement::jumphack::enabled = false;
         settings::movement::flyhack::enabled = false;
@@ -598,6 +581,7 @@ void Menu::HandlePanicKey()
         settings::deepwoken::auto_parry = false;
         settings::deepwoken::auto_dodge = false;
         settings::deepwoken::auto_attack = false;
+        settings::deepwoken::m1_hold = false;
         settings::deepwoken::auto_farm = false;
         settings::deepwoken::auto_loot = false;
         settings::deepwoken::auto_campfire = false;
@@ -733,13 +717,11 @@ void Menu::DrawMenu()
             ImGui::PushStyleVar(ImGuiStyleVar_ChildPadding, style.WindowPadding);
             std::vector<const char*> tab_names;
             if (game::is_lumber_tycoon_2)
-                tab_names = { "Visuals", "Rage", "LT2", "Settings" };
+                tab_names = { "Visuals", "LT2", "Movement", "Settings" };
             else if (game::is_deepwoken)
-                tab_names = { "Aimbot", "Visuals", "Deepwoken", "Settings" };
-            else if (game::is_phantom_forces || game::is_murder_mystery_2)
-                tab_names = { "Aimbot", "Visuals", "Rage", "Settings" };
+                tab_names = { "Deepwoken", "Visuals", "Movement", "Settings" };
             else
-                tab_names = { "Aimbot", "Silent Aim", "Visuals", "Rage", "Settings" };
+                tab_names = { "Visuals", "Movement", "Settings" };
 
             bool main_content_child = ImAdd::BeginChild("body", tab_names, &tab_index, ImGui::GetContentRegionAvail() - style.WindowPadding);
             ImGui::PopStyleVar(2);
@@ -750,276 +732,25 @@ void Menu::DrawMenu()
                 float group_height = ImTrunc((ImGui::GetContentRegionAvail().y - style.ItemSpacing.y) / 2);
 
                 // Remap tab_index based on game mode
-                int logical_tab = tab_index;
+                int logical_tab = 2;
                 if (game::is_lumber_tycoon_2) {
-                    // LT2 tabs: { "Visuals", "Rage", "LT2", "Settings" } -> logical 2, 3, 5, 4
+                    // LT2 tabs: { "Visuals", "LT2", "Movement", "Settings" }
                     if (tab_index == 0) logical_tab = 2;
-                    else if (tab_index == 1) logical_tab = 3;
-                    else if (tab_index == 2) logical_tab = 5;
+                    else if (tab_index == 1) logical_tab = 5;
+                    else if (tab_index == 2) logical_tab = 3;
                     else if (tab_index == 3) logical_tab = 4;
                 } else if (game::is_deepwoken) {
-                    // Deepwoken tabs: { "Aimbot", "Visuals", "Deepwoken", "Settings" }
-                    if (tab_index == 0) logical_tab = 0;
+                    // Deepwoken tabs: { "Deepwoken", "Visuals", "Movement", "Settings" }
+                    if (tab_index == 0) logical_tab = 6;
                     else if (tab_index == 1) logical_tab = 2;
-                    else if (tab_index == 2) logical_tab = 6;
+                    else if (tab_index == 2) logical_tab = 3;
                     else if (tab_index == 3) logical_tab = 4;
-                } else if ((game::is_phantom_forces || game::is_murder_mystery_2) && tab_index >= 1) {
-                    logical_tab = tab_index + 1; // skip silent aim index
+                } else {
+                    // Generic tabs: { "Visuals", "Movement", "Settings" }
+                    logical_tab = tab_index + 2;
                 }
 
-                if (logical_tab == 0)
-                {
-                    ImGui::BeginGroup();
-                    static int aimbot_subtab = 0;
-                    if (ImAdd::BeginChild("Aimbot", { "Main", "Settings" }, &aimbot_subtab, ImVec2(group_width, ImGui::GetContentRegionAvail().y)))
-                    {
-                        if (aimbot_subtab == 0)
-                        {
-                            ImAdd::CheckBox("Enable", &settings::aimbot::enabled);
-                            ImGui::SameLine();
-                            static ImGuiKey aimbot_key = ImGuiKey_None;
-                            aimbot_key = keybind::vk_to_imgui_key(settings::aimbot::keybind);
-                            if (ImAdd::KeyBind("## Aimbot Keybind", &aimbot_key, ImVec2(0, 0), &settings::aimbot::activation_mode))
-                            {
-                                settings::aimbot::keybind = keybind::imgui_key_to_vk(aimbot_key);
-                            }
-
-                            ImAdd::CheckBox("Sticky Aim", &settings::aimbot::sticky_aim);
-
-                            ImAdd::CheckBox("Draw FOV", &settings::aimbot::draw_fov);
-                            if (settings::aimbot::draw_fov)
-                            {
-                                ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth() * 2.0f - style.ItemSpacing.x + style.ChildPadding.x);
-                                ImAdd::ColorEdit4("## fov circle color", settings::aimbot::fov_circle_colour);
-                                ImGui::SameLine();
-                                ImAdd::ColorEdit4("## fov outline color", settings::aimbot::fov_outline_colour);
-                            }
-
-                            ImAdd::SliderFloat("FOV", &settings::aimbot::fov, 0.0f, 1000.0f, "%.0f");
-
-                            ImGui::Text("Mode");
-                            if (game::is_phantom_forces)
-                            {
-                                ImAdd::Combo("## Aimbot Mode", &settings::aimbot::mode, { "Mouse", "Camera", "Silent Aim" });
-                            }
-                            else
-                            {
-                                if (settings::aimbot::mode >= 2)
-                                    settings::aimbot::mode = 1;  // PF-only modes not available
-                                ImAdd::Combo("## Aimbot Mode", &settings::aimbot::mode, { "Mouse", "Camera" });
-                            }
-
-                            if (settings::aimbot::mode == 2)
-                            {
-                                ImGui::Separator();
-                                ImGui::Text("Silent Aim Settings");
-                                ImAdd::SliderFloat("Head Offset (Y)", &settings::aimbot::ai_silent_y_offset, -1.0f, 2.0f, "%.2f studs");
-                                ImGui::Separator();
-                            }
-                        }
-                        else if (aimbot_subtab == 1)
-                        {
-                            ImGui::Text("Target Part");
-                            ImAdd::Combo("## Target Part", &settings::aimbot::target_part, { "Closest", "Head", "HumanoidRootPart", "LeftArm", "RightArm", "LeftLeg", "RightLeg" });
-
-                            ImAdd::CheckBox("Air Part", &settings::aimbot::air_part_enabled);
-                            if (settings::aimbot::air_part_enabled)
-                            {
-                                ImGui::Text("Air Part");
-                                ImAdd::Combo("## Air Part", &settings::aimbot::air_part, { "Closest", "Head", "HumanoidRootPart", "LeftArm", "RightArm", "LeftLeg", "RightLeg" });
-                            }
-
-                            ImAdd::CheckBox("Enable Smoothing", &settings::aimbot::smoothing);
-                            if (settings::aimbot::smoothing)
-                            {
-                                ImAdd::SliderFloat("Smoothing X", &settings::aimbot::smoothingx, 1.0f, 100.0f, "%.1f");
-                                ImAdd::SliderFloat("Smoothing Y", &settings::aimbot::smoothingy, 1.0f, 100.0f, "%.1f");
-                                ImGui::Text("Smoothing Style");
-                                ImAdd::Combo("## Smoothing Style", &settings::aimbot::smoothing_style, { "None", "Linear", "EaseInQuad", "EaseOutQuad", "EaseInOutQuad", "EaseInCubic", "EaseOutCubic", "EaseInOutCubic", "EaseInSine", "EaseOutSine", "EaseInOutSine" });
-                            }
-
-                            ImAdd::CheckBox("Enable Prediction", &settings::aimbot::enable_prediction);
-                            if (settings::aimbot::enable_prediction)
-                            {
-                                ImAdd::SliderFloat("Prediction X", &settings::aimbot::prediction_x, 0.0f, 20.0f, "%.1f");
-                                ImAdd::SliderFloat("Prediction Y", &settings::aimbot::prediction_y, 0.0f, 20.0f, "%.1f");
-                            }
-
-                            ImAdd::CheckBox("Air Prediction", &settings::aimbot::air_prediction_enabled);
-                            if (settings::aimbot::air_prediction_enabled)
-                            {
-                                ImAdd::SliderFloat("Air Prediction X", &settings::aimbot::air_prediction_x, 0.0f, 20.0f, "%.1f");
-                                ImAdd::SliderFloat("Air Prediction Y", &settings::aimbot::air_prediction_y, 0.0f, 20.0f, "%.1f");
-                            }
-
-                            ImAdd::CheckBox("Offset", &settings::aimbot::offset_enabled);
-                            if (settings::aimbot::offset_enabled)
-                            {
-                                ImAdd::SliderFloat("Offset X", &settings::aimbot::offset_x, -100.0f, 100.0f, "%.1f");
-                                ImAdd::SliderFloat("Offset Y", &settings::aimbot::offset_y, -100.0f, 100.0f, "%.1f");
-                            }
-                        }
-
-                        ImAdd::EndChild();
-                    }
-                    ImGui::EndGroup();
-
-                    ImGui::SameLine(0, style.ItemSpacing.x);
-
-                    ImGui::BeginGroup();
-                    if (ImAdd::BeginChild("Aimbot Settings", ImVec2(group_width, ImGui::GetContentRegionAvail().y)))
-                    {
-                        ImAdd::CheckBox("Use FOV", &settings::aimbot::use_fov);
-                        ImAdd::CheckBox("Team Check", &settings::aimbot::teamcheck);
-                        ImAdd::CheckBox("Knock Check", &settings::aimbot::knock_check);
-                        ImAdd::CheckBox("Health Check", &settings::aimbot::health_check_enabled);
-                        if (settings::aimbot::health_check_enabled)
-                        {
-                            ImAdd::SliderFloat("Min Health", &settings::aimbot::min_health, 0.0f, 100.0f, "%.1f");
-                        }
-
-                        ImAdd::CheckBox("Triggerbot [UNIVERSAL]", &settings::aimbot::triggerbot::enabled);
-                        if (settings::aimbot::triggerbot::enabled)
-                        {
-                            ImGui::SameLine();
-                            static ImGuiKey ab_tb_key = ImGuiKey_None;
-                            ab_tb_key = keybind::vk_to_imgui_key(settings::aimbot::triggerbot::keybind);
-                            if (ImAdd::KeyBind("## AB TB Keybind", &ab_tb_key, ImVec2(0, 0), &settings::aimbot::triggerbot::activation_mode))
-                            {
-                                settings::aimbot::triggerbot::keybind = keybind::imgui_key_to_vk(ab_tb_key);
-                            }
-                            ImAdd::Combo("Fire Mode##ab_tb", &settings::aimbot::triggerbot::fire_mode, { "Click", "Hold" });
-                            if (settings::aimbot::triggerbot::fire_mode == 0)
-                            {
-                                ImAdd::SliderFloat("CPS##ab_tb", &settings::aimbot::triggerbot::clicks_per_second, 1.0f, 30.0f, "%.1f");
-                            }
-                            else
-                            {
-                                ImAdd::SliderFloat("Hold Duration##ab_tb", &settings::aimbot::triggerbot::hold_duration, 0.01f, 1.0f, "%.2f s");
-                            }
-                            ImAdd::SliderFloat("Reaction (ms)##ab_tb", &settings::aimbot::triggerbot::reaction_ms, 0.0f, 500.0f, "%.0f ms");
-                            ImAdd::CheckBox("Max Distance##ab_tb", &settings::aimbot::triggerbot::max_distance_enabled);
-                            if (settings::aimbot::triggerbot::max_distance_enabled)
-                            {
-                                ImAdd::SliderFloat("Distance##ab_tb", &settings::aimbot::triggerbot::max_distance, 1.0f, 2000.0f, "%.0f studs");
-                            }
-                            ImAdd::CheckBox("Wall Check##ab_tb", &settings::aimbot::triggerbot::wallcheck);
-                        }
-
-                        ImAdd::EndChild();
-                    }
-                    ImGui::EndGroup();
-                }
-                else if (logical_tab == 1)
-                {
-                    ImGui::BeginGroup();
-                    static int silentaim_subtab = 0;
-                    if (ImAdd::BeginChild("Silent Aim", { "Main", "Settings" }, &silentaim_subtab, ImVec2(group_width, ImGui::GetContentRegionAvail().y)))
-                    {
-                        if (silentaim_subtab == 0)
-                        {
-                            ImAdd::CheckBox("Enable", &settings::silentaim::enabled);
-                            ImGui::SameLine();
-                            static ImGuiKey silentaim_key = ImGuiKey_None;
-                            silentaim_key = keybind::vk_to_imgui_key(settings::silentaim::keybind);
-                            if (ImAdd::KeyBind("## Silent Aim Keybind", &silentaim_key, ImVec2(0, 0), &settings::silentaim::activation_mode))
-                            {
-                                settings::silentaim::keybind = keybind::imgui_key_to_vk(silentaim_key);
-                            }
-
-                            ImAdd::CheckBox("Sticky Aim", &settings::silentaim::sticky_aim);
-
-                            ImAdd::CheckBox("Draw FOV", &settings::silentaim::draw_fov);
-                            if (settings::silentaim::draw_fov)
-                            {
-                                ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth() * 2.0f - style.ItemSpacing.x + style.ChildPadding.x);
-                                ImAdd::ColorEdit4("## sa fov circle color", settings::silentaim::fov_circle_colour);
-                                ImGui::SameLine();
-                                ImAdd::ColorEdit4("## sa fov outline color", settings::silentaim::fov_outline_colour);
-                                ImAdd::CheckBox("Attach FOV to Target", &settings::silentaim::attach_fov_to_target);
-                            }
-
-                            ImAdd::SliderFloat("FOV", &settings::silentaim::fov, 0.0f, 1000.0f, "%.0f");
-                        }
-                        else if (silentaim_subtab == 1)
-                        {
-                            ImGui::Text("Target Part");
-                            ImAdd::Combo("## SA Target Part", &settings::silentaim::target_part, { "Nearest Point", "Closest", "Head", "HumanoidRootPart", "LeftArm", "RightArm", "LeftLeg", "RightLeg" });
-
-                            ImAdd::CheckBox("Enable Prediction", &settings::silentaim::enable_prediction);
-                            if (settings::silentaim::enable_prediction)
-                            {
-                                ImAdd::SliderFloat("Prediction X", &settings::silentaim::prediction_x, 0.0f, 20.0f, "%.1f");
-                                ImAdd::SliderFloat("Prediction Y", &settings::silentaim::prediction_y, 0.0f, 20.0f, "%.1f");
-                            }
-
-                            ImAdd::CheckBox("Hit Chance", &settings::silentaim::hitchance_enabled);
-                            if (settings::silentaim::hitchance_enabled)
-                            {
-                                ImAdd::SliderFloat("Chance %##sa_hc", &settings::silentaim::hitchance, 1.0f, 100.0f, "%.0f%%");
-                            }
-                        }
-
-                        ImAdd::EndChild();
-                    }
-                    ImGui::EndGroup();
-
-                    ImGui::SameLine(0, style.ItemSpacing.x);
-
-                    ImGui::BeginGroup();
-                    if (ImAdd::BeginChild("Silent Aim Settings", ImVec2(group_width, ImGui::GetContentRegionAvail().y)))
-                    {
-                        ImAdd::CheckBox("Use Aimbot Target", &settings::silentaim::use_aimbot_target);
-                        ImAdd::CheckBox("Use FOV", &settings::silentaim::use_fov);
-                        ImAdd::CheckBox("Team Check", &settings::silentaim::teamcheck);
-                        ImAdd::CheckBox("Gun Check", &settings::silentaim::guncheck);
-                        ImAdd::CheckBox("Knock Check", &settings::silentaim::knock_check);
-                        ImAdd::CheckBox("Health Check", &settings::silentaim::health_check_enabled);
-                        if (settings::silentaim::health_check_enabled)
-                        {
-                            ImAdd::SliderFloat("Min Health", &settings::silentaim::min_health, 0.0f, 100.0f, "%.1f");
-                        }
-
-                        ImAdd::CheckBox("Draw Target Dot", &settings::silentaim::draw_target_dot);
-                        if (settings::silentaim::draw_target_dot)
-                        {
-                            ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth() - style.ItemSpacing.x + style.ChildPadding.x);
-                            ImAdd::ColorEdit4("## target dot color", settings::silentaim::target_dot_color);
-                        }
-
-                        ImAdd::CheckBox("Triggerbot", &settings::silentaim::triggerbot::enabled);
-                        if (settings::silentaim::triggerbot::enabled)
-                        {
-                            ImGui::SameLine();
-                            static ImGuiKey sa_tb_key = ImGuiKey_None;
-                            sa_tb_key = keybind::vk_to_imgui_key(settings::silentaim::triggerbot::keybind);
-                            if (ImAdd::KeyBind("## SA TB Keybind", &sa_tb_key, ImVec2(0, 0), &settings::silentaim::triggerbot::activation_mode))
-                            {
-                                settings::silentaim::triggerbot::keybind = keybind::imgui_key_to_vk(sa_tb_key);
-                            }
-                            ImAdd::Combo("Fire Mode##sa_tb", &settings::silentaim::triggerbot::fire_mode, { "Click", "Hold" });
-                            if (settings::silentaim::triggerbot::fire_mode == 0)
-                            {
-                                ImAdd::SliderFloat("CPS##sa_tb", &settings::silentaim::triggerbot::clicks_per_second, 1.0f, 30.0f, "%.1f");
-                            }
-                            else
-                            {
-                                ImAdd::SliderFloat("Hold Duration##sa_tb", &settings::silentaim::triggerbot::hold_duration, 0.01f, 1.0f, "%.2f s");
-                            }
-                            ImAdd::SliderFloat("Reaction (ms)##sa_tb", &settings::silentaim::triggerbot::reaction_ms, 0.0f, 500.0f, "%.0f ms");
-                            ImAdd::CheckBox("Max Distance##sa_tb", &settings::silentaim::triggerbot::max_distance_enabled);
-                            if (settings::silentaim::triggerbot::max_distance_enabled)
-                            {
-                                ImAdd::SliderFloat("Distance##sa_tb", &settings::silentaim::triggerbot::max_distance, 1.0f, 2000.0f, "%.0f studs");
-                            }
-                            ImAdd::CheckBox("Wall Check##sa_tb", &settings::silentaim::triggerbot::wallcheck);
-                        }
-
-                        ImAdd::EndChild();
-                    }
-                    ImGui::EndGroup();
-                }
-                else if (logical_tab == 2)
+                if (logical_tab == 2)
                 {
                     float group_width = ImTrunc((ImGui::GetContentRegionAvail().x - style.ItemSpacing.x) / 2);
 
@@ -1249,7 +980,7 @@ void Menu::DrawMenu()
                 else if (logical_tab == 3)
                 {
                     ImGui::BeginGroup();
-                    if (ImAdd::BeginChild("Movement", ImVec2(group_width, group_height)))
+                    if (ImAdd::BeginChild("Movement", ImVec2(group_width, ImGui::GetContentRegionAvail().y)))
                     {
                         ImAdd::CheckBox("Speed", &settings::movement::speedhack::enabled);
                         ImGui::SameLine();
@@ -1260,7 +991,7 @@ void Menu::DrawMenu()
                             settings::movement::speedhack::keybind = keybind::imgui_key_to_vk(speedhack_key);
                         }
 
-                        ImAdd::CheckBox("Jump", &settings::movement::jumphack::enabled);
+                        ImAdd::CheckBox("Jump Power", &settings::movement::jumphack::enabled);
                         ImGui::SameLine();
                         static ImGuiKey jumppower_key = ImGuiKey_None;
                         jumppower_key = keybind::vk_to_imgui_key(settings::movement::jumphack::keybind);
@@ -1278,18 +1009,18 @@ void Menu::DrawMenu()
                             settings::movement::flyhack::keybind = keybind::imgui_key_to_vk(flyhack_key);
                         }
 
+                        ImAdd::CheckBox("Noclip", &settings::movement::noclip::enabled);
+                        ImAdd::CheckBox("No Fall##deepwoken", &settings::movement::no_fall::enabled);
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("Deepwoken: clamps downward velocity so long falls do not build lethal impact speed.");
+                        ImAdd::CheckBox("Infinite Jump##deepwoken", &settings::movement::infinite_jump::enabled);
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("Deepwoken: hold SPACE to keep jumping, including while airborne.");
+
                         ImAdd::CheckBox("Tickrate", &settings::movement::tickrate::enabled);
-                        ImAdd::CheckBox("Noclip", &settings::rage::noclip);
                         ImAdd::CheckBox("Gravity", &settings::movement::gravity::enabled);
                         ImAdd::CheckBox("No Jump Cooldown", &settings::movement::nojumpcooldown::enabled);
-                        ImAdd::CheckBox("Desync", &settings::desync::enabled);
-                        ImGui::SameLine();
-                        static ImGuiKey desync_key = ImGuiKey_None;
-                        desync_key = keybind::vk_to_imgui_key(settings::desync::keybind);
-                        if (ImAdd::KeyBind("## Desync Keybind", &desync_key, ImVec2(0, 0), &settings::desync::keybind_mode))
-                        {
-                            settings::desync::keybind = keybind::imgui_key_to_vk(desync_key);
-                        }
+
                         ImAdd::CheckBox("Freeze Player", &settings::exploits::freezeplayer::enabled);
                         ImGui::SameLine();
                         static ImGuiKey freeze_key = ImGuiKey_None;
@@ -1298,23 +1029,29 @@ void Menu::DrawMenu()
                         {
                             settings::exploits::freezeplayer::keybind = keybind::imgui_key_to_vk(freeze_key);
                         }
+
+                        ImAdd::CheckBox("Anti AFK", &settings::exploits::antiafk::enabled);
+
                         ImAdd::EndChild();
                     }
 
                     ImGui::SameLine();
 
-                    if (ImAdd::BeginChild("Movement Settings", ImVec2(group_width, group_height)))
+                    if (ImAdd::BeginChild("Movement Settings", ImVec2(group_width, ImGui::GetContentRegionAvail().y)))
                     {
+                        ImGui::TextDisabled("Deepwoken movement");
+                        ImGui::Separator();
+
                         if (settings::movement::speedhack::enabled)
                         {
                             ImGui::Text("Speed Mode");
                             ImAdd::Combo("##speedhack_mode", &settings::movement::speedhack::mode, { "Velocity", "WalkSpeed" });
-                            ImAdd::SliderFloat("Speed Speed", &settings::movement::speedhack::speed, 1.0f, 1000.0f, "%.1f");
+                            ImAdd::SliderFloat("Speed", &settings::movement::speedhack::speed, 1.0f, 1000.0f, "%.1f");
                         }
 
                         if (settings::movement::jumphack::enabled)
                         {
-                            ImAdd::SliderFloat("Jump", &settings::movement::jumphack::value, 50.0f, 300.0f, "%.1f");
+                            ImAdd::SliderFloat("Jump Power", &settings::movement::jumphack::value, 50.0f, 300.0f, "%.1f");
                         }
 
                         if (settings::movement::gravity::enabled)
@@ -1331,124 +1068,19 @@ void Menu::DrawMenu()
 
                         if (settings::movement::tickrate::enabled)
                         {
-                            ImAdd::SliderFloat("Tickrate Value", &settings::movement::tickrate::value, 0.0f, 1000.0f, "%.1f");
+                            ImAdd::SliderFloat("Tickrate", &settings::movement::tickrate::value, 0.0f, 1000.0f, "%.1f");
                         }
 
-                        if (settings::desync::enabled)
+                        if (settings::movement::no_fall::enabled)
                         {
-                            ImAdd::CheckBox("Visualizer", &settings::desync::visualizer::enabled);
-                            if (settings::desync::visualizer::enabled)
-                            {
-                                ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth() + style.ChildPadding.x);
-                                ImAdd::ColorEdit4("## desync viz color", settings::desync::visualizer::color);
-                            }
+                            ImGui::Spacing();
+                            ImGui::TextWrapped("No Fall writes the local HumanoidRootPart velocity only while falling. It is applied by the Deepwoken module and stops when you leave the game.");
                         }
 
-                        ImAdd::EndChild();
-                    }
-
-                    ImGui::EndGroup();
-
-                    ImGui::BeginGroup();
-                    float big_child_width = ImTrunc((ImGui::GetContentRegionAvail().x - style.ItemSpacing.x) / 2);
-                    float big_child_height = ImGui::GetContentRegionAvail().y;
-
-                    if (ImAdd::BeginChild("Rage 1", ImVec2(big_child_width, big_child_height)))
-                    {
-                        ImAdd::CheckBox("HitSounds", &settings::rage::hitsounds);
-                        ImAdd::CheckBox("Hit Tracers", &settings::rage::hit_tracers);
-                        if (settings::rage::hit_tracers)
+                        if (settings::movement::infinite_jump::enabled)
                         {
-                            ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth() + style.ChildPadding.x);
-                            ImAdd::ColorEdit4("## hit tracers color", settings::rage::hit_tracers_color);
-                        }
-                        ImAdd::CheckBox("RapidFire", &settings::rage::rapidfire);
-                        ImAdd::CheckBox("Hip Height", &settings::rage::hipheight::enabled);
-                        ImAdd::CheckBox("Orbit", &settings::movement::orbit::enabled);
-                        ImAdd::CheckBox("Hitbox Expander", &settings::rage::hitbox_expander::enabled);
-                        ImAdd::CheckBox("Spinbot", &settings::rage::spin360::enabled);
-                        ImGui::SameLine();
-                        static ImGuiKey spinbot_key = ImGuiKey_None;
-                        spinbot_key = keybind::vk_to_imgui_key(settings::rage::spin360::keybind);
-                        if (ImAdd::KeyBind("## Spinbot Keybind", &spinbot_key, ImVec2(0, 0), &settings::rage::spin360::activation_mode))
-                        {
-                            settings::rage::spin360::keybind = keybind::imgui_key_to_vk(spinbot_key);
-                        }
-                        ImAdd::CheckBox("Magic Bullet", &settings::magicbullet::enabled);
-                        ImGui::SameLine();
-                        static ImGuiKey mb_key = ImGuiKey_None;
-                        mb_key = keybind::vk_to_imgui_key(settings::magicbullet::keybind);
-                        if (ImAdd::KeyBind("## MagicBullet Keybind", &mb_key, ImVec2(0, 0), &settings::magicbullet::activation_mode))
-                        {
-                            settings::magicbullet::keybind = keybind::imgui_key_to_vk(mb_key);
-                        }
-                        ImAdd::CheckBox("Anti AFK", &settings::exploits::antiafk::enabled);
-                        ImAdd::EndChild();
-                    }
-
-                    ImGui::SameLine();
-
-                    if (ImAdd::BeginChild("Rage 2", ImVec2(big_child_width, big_child_height)))
-                    {
-                        if (settings::rage::hitsounds)
-                        {
-                            ImGui::Text("Detection Type");
-                            ImAdd::Combo("##HitsoundMethod", &settings::rage::hitsound_method, { "Health", "Click", "Ammo" });
-                            ImGui::Text("Hitsound Type");
-                            ImAdd::Combo("##HitSound", &settings::rage::hitsound_type, { "Among Us", "Skeet", "Beep", "Bonk", "Bubble", "COD", "CSGO", "Fairy", "Fatality", "Osu", "Neverlose" });
-                        }
-
-                        if (settings::rage::hit_tracers)
-                        {
-                            ImGui::Text("Detection Type");
-                            ImAdd::Combo("##HitTracersMethod", &settings::visuals::hit_tracers_method, { "Health", "Click", "Ammo" });
-                            ImAdd::SliderFloat("Duration", &settings::rage::hit_tracers_duration, 0.1f, 5.0f, "%.1f");
-                        }
-
-                        if (settings::rage::hitbox_expander::enabled)
-                        {
-                            ImAdd::SliderFloat("Size X", &settings::rage::hitbox_expander::size_x, 0.1f, 30.0f, "%.1f");
-                            ImAdd::SliderFloat("Size Y", &settings::rage::hitbox_expander::size_y, 0.1f, 30.0f, "%.1f");
-                            ImAdd::SliderFloat("Size Z", &settings::rage::hitbox_expander::size_z, 0.1f, 30.0f, "%.1f");
-                            ImAdd::CheckBox("Knock Check", &settings::rage::hitbox_expander::knock_check);
-                            ImAdd::CheckBox("View Hitbox", &settings::visuals::view_hitbox);
-                            ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth() + style.ChildPadding.x);
-                            ImAdd::ColorEdit4("## view hitbox color", settings::visuals::view_hitbox_color);
-                        }
-
-                        if (settings::rage::spin360::enabled)
-                        {
-                            ImAdd::SliderFloat("Spin Speed", &settings::rage::spin360::speed, 1.0f, 10.0f, "%.1f");
-                        }
-
-                        if (settings::magicbullet::enabled)
-                        {
-                            ImGui::Text("Target Source");
-                            ImAdd::Combo("##MB Target", &settings::magicbullet::target_source, { "Silent Aim", "Aimbot", "Auto" });
-                            ImAdd::SliderFloat("Offset Distance", &settings::magicbullet::offset_distance, 1.0f, 15.0f, "%.1f");
-                            ImAdd::SliderInt("Hold Time (ms)", &settings::magicbullet::hold_ms, 10, 200);
-                            ImAdd::SliderInt("TP Iterations", &settings::magicbullet::tp_iterations, 1000, 15000);
-                        }
-
-                        if (settings::rage::hipheight::enabled)
-                        {
-                            ImAdd::SliderFloat("Hip Height Value", &settings::rage::hipheight::height, 2.0f, 500.0f, "%.1f");
-                        }
-
-                        if (settings::movement::orbit::enabled)
-                        {
-                            ImGui::Text("Target Type");
-                            ImAdd::Combo("##Target Type", &settings::movement::orbit::orbit_type, { "Aimbot Target", "Silent Target" });
-                            ImAdd::SliderFloat("Orbit Speed", &settings::movement::orbit::speed, 1.0f, 100.0f, "%.1f");
-                            ImAdd::SliderFloat("Orbit Radius", &settings::movement::orbit::radius, 1.0f, 50.0f, "%.1f");
-                            ImAdd::SliderFloat("Orbit Height Offset", &settings::movement::orbit::height_offset, 0.0f, 50.0f, "%.1f");
-                            ImAdd::CheckBox("Spectate Target", &settings::movement::orbit::spectate_target);
-                            ImAdd::CheckBox("Randomize", &settings::movement::orbit::randomize);
-                            if (settings::movement::orbit::randomize)
-                            {
-                                ImAdd::SliderFloat("Randomize X", &settings::movement::orbit::randomize_x, 0.0f, 50.0f, "%.1f");
-                                ImAdd::SliderFloat("Randomize Y", &settings::movement::orbit::randomize_y, 0.0f, 50.0f, "%.1f");
-                            }
+                            ImGui::Spacing();
+                            ImGui::TextWrapped("Infinite Jump writes Humanoid.Jump while SPACE is held and the overlay is not focused.");
                         }
 
                         ImAdd::EndChild();
@@ -1513,7 +1145,7 @@ void Menu::DrawMenu()
                         {
                             settings::ui::panic_key = keybind::imgui_key_to_vk(panic_key);
                         }
-                        if (ImAdd::CheckBox("Hide Console", &external_config::hide_console))
+                        if (ImAdd::CheckBox("Hide Console After Startup", &external_config::hide_console))
                         {
                             external_config::save();
                         }
@@ -1698,7 +1330,7 @@ void Menu::DrawMenu()
                 }
                 else if (logical_tab == 5)
                 {
-                    // LT2 Game Support Tab — Teleport only
+                    // LT2 Game Support Tab Ã¢â‚¬â€ Teleport only
                     float group_width = ImTrunc((ImGui::GetContentRegionAvail().x - style.ItemSpacing.x) / 2);
 
                     ImGui::BeginGroup();
@@ -1853,7 +1485,7 @@ void Menu::DrawMenu()
     // === Player List Window (styled like Explorer) ===
     if (m_bPlayerListOpen)
     {
-        settings::rage::playerlist::enabled = true;
+        settings::playerlist::enabled = true;
         ImGui::SetNextWindowSize(ImVec2(750, 500), ImGuiCond_Once);
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f + 50, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
 
@@ -1894,27 +1526,27 @@ void Menu::DrawMenu()
                 float list_h = ImGui::GetContentRegionAvail().y;
 
                 // Re-resolve selected player by name (stable across respawns)
-                if (!settings::rage::playerlist::selected_name.empty())
+                if (!settings::playerlist::selected_name.empty())
                 {
                     bool resolved = false;
                     for (const auto& e : players_snapshot)
                     {
-                        if (e.name == settings::rage::playerlist::selected_name)
+                        if (e.name == settings::playerlist::selected_name)
                         {
-                            settings::rage::playerlist::selected_address = e.instance.address;
+                            settings::playerlist::selected_address = e.instance.address;
                             resolved = true;
                             break;
                         }
                     }
-                    if (!resolved) settings::rage::playerlist::selected_address = 0;
+                    if (!resolved) settings::playerlist::selected_address = 0;
                 }
 
                 // Spectate: continuously re-apply CameraSubject for target (survives respawn)
-                if (settings::rage::playerlist::is_spectating && !settings::rage::playerlist::spectate_target_name.empty() && game::camera != 0)
+                if (settings::playerlist::is_spectating && !settings::playerlist::spectate_target_name.empty() && game::camera != 0)
                 {
                     for (const auto& e : players_snapshot)
                     {
-                        if (e.name == settings::rage::playerlist::spectate_target_name)
+                        if (e.name == settings::playerlist::spectate_target_name)
                         {
                             auto hi = e.parts.find("Head");
                             if (hi == e.parts.end() || !hi->second.address)
@@ -1943,8 +1575,8 @@ void Menu::DrawMenu()
                             if (!first_entry) ImGui::Separator();
                             first_entry = false;
 
-                            bool wl = settings::rage::playerlist::whitelist.count(entity.name) > 0;
-                            bool is_tgt = (!settings::rage::playerlist::target_name.empty() && entity.name == settings::rage::playerlist::target_name);
+                            bool wl = settings::playerlist::whitelist.count(entity.name) > 0;
+                            bool is_tgt = (!settings::playerlist::target_name.empty() && entity.name == settings::playerlist::target_name);
                             char label[300];
                             snprintf(label, sizeof(label), "%s%s%s (@%s) | HP: %.0f/%.0f",
                                 is_tgt ? "[TGT] " : "",
@@ -1952,15 +1584,15 @@ void Menu::DrawMenu()
                                 entity.display_name.c_str(), entity.name.c_str(),
                                 entity.health, entity.max_health);
 
-                            bool is_selected = (!settings::rage::playerlist::selected_name.empty() && entity.name == settings::rage::playerlist::selected_name);
+                            bool is_selected = (!settings::playerlist::selected_name.empty() && entity.name == settings::playerlist::selected_name);
                             ImGui::PushID(i);
                             if (is_tgt) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
                             else if (wl) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.3f, 1.0f, 0.3f, 1.0f));
                             if (ImGui::Selectable(label, is_selected, ImGuiSelectableFlags_SpanAllColumns))
                             {
-                                settings::rage::playerlist::selected_index = i;
-                                settings::rage::playerlist::selected_address = entity.instance.address;
-                                settings::rage::playerlist::selected_name = entity.name;
+                                settings::playerlist::selected_index = i;
+                                settings::playerlist::selected_address = entity.instance.address;
+                                settings::playerlist::selected_name = entity.name;
                             }
                             if (is_tgt || wl) ImGui::PopStyleColor();
                             ImGui::PopID();
@@ -1978,17 +1610,17 @@ void Menu::DrawMenu()
                 if (ImAdd::BeginChild("##PL_Actions", ImVec2(right_w - 6.0f, list_h)))
                 {
                     cache::entity_t sel{}; bool found = false;
-                    if (!settings::rage::playerlist::selected_name.empty())
+                    if (!settings::playerlist::selected_name.empty())
                     {
                         std::lock_guard<std::mutex> lock(cache::mtx);
                         for (const auto& e : cache::cached_players)
                         {
-                            if (e.name == settings::rage::playerlist::selected_name)
+                            if (e.name == settings::playerlist::selected_name)
                             { sel = e; found = true; break; }
                         }
                     }
 
-                    if (!found || settings::rage::playerlist::selected_name.empty()) { ImGui::TextDisabled("Select a player"); }
+                    if (!found || settings::playerlist::selected_name.empty()) { ImGui::TextDisabled("Select a player"); }
                     else
                     {
                         ImGui::Text("Name: %s", sel.display_name.c_str());
@@ -1998,7 +1630,7 @@ void Menu::DrawMenu()
                         { auto rit = sel.parts.find("HumanoidRootPart"); if (rit != sel.parts.end() && rit->second.address) { try { rbx::primitive_t p = rit->second.get_primitive(); if (p.address) { tp = p.get_position(); has_tp = true; } } catch (...) {} } }
                         if (has_tp) ImGui::Text("Pos: %.0f, %.0f, %.0f", tp.x, tp.y, tp.z);
 
-                        bool wl = settings::rage::playerlist::whitelist.count(sel.name) > 0;
+                        bool wl = settings::playerlist::whitelist.count(sel.name) > 0;
                         if (wl)
                         {
                             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.3f, 1.0f, 0.3f, 1.0f));
@@ -2009,7 +1641,7 @@ void Menu::DrawMenu()
                         ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
 
                         // Target / Untarget
-                        bool is_targeted = (!settings::rage::playerlist::target_name.empty() && sel.name == settings::rage::playerlist::target_name);
+                        bool is_targeted = (!settings::playerlist::target_name.empty() && sel.name == settings::playerlist::target_name);
                         if (is_targeted)
                         {
                             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
@@ -2020,13 +1652,13 @@ void Menu::DrawMenu()
                         {
                             if (is_targeted)
                             {
-                                settings::rage::playerlist::target_name.clear();
-                                settings::rage::playerlist::target_address = 0;
+                                settings::playerlist::target_name.clear();
+                                settings::playerlist::target_address = 0;
                             }
                             else
                             {
-                                settings::rage::playerlist::target_name = sel.name;
-                                settings::rage::playerlist::target_address = sel.instance.address;
+                                settings::playerlist::target_name = sel.name;
+                                settings::playerlist::target_address = sel.instance.address;
                             }
                         }
 
@@ -2035,8 +1667,8 @@ void Menu::DrawMenu()
                         // Whitelist / Unwhitelist
                         if (ImAdd::ButtonAccent(wl ? "Remove Whitelist" : "Whitelist", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
                         {
-                            if (wl) settings::rage::playerlist::whitelist.erase(sel.name);
-                            else settings::rage::playerlist::whitelist.insert(sel.name);
+                            if (wl) settings::playerlist::whitelist.erase(sel.name);
+                            else settings::playerlist::whitelist.insert(sel.name);
                         }
 
                         ImGui::Spacing();
@@ -2052,8 +1684,8 @@ void Menu::DrawMenu()
                                     uintptr_t lp = memory->read<uintptr_t>(ri->second.address + Offsets::BasePart::Primitive);
                                     if (lp)
                                     {
-                                        settings::rage::playerlist::saved_position = memory->read<math::vector3>(lp + Offsets::Primitive::Position);
-                                        settings::rage::playerlist::has_saved_position = true;
+                                        settings::playerlist::saved_position = memory->read<math::vector3>(lp + Offsets::Primitive::Position);
+                                        settings::playerlist::has_saved_position = true;
                                         math::vector3 t = tp; t.x += 3.0f;
                                         for (int w = 0; w < 10000; w++) { memory->write<math::vector3>(lp + Offsets::Primitive::Position, t); memory->write<math::vector3>(lp + Offsets::Primitive::AssemblyLinearVelocity, math::vector3(0, 0, 0)); }
                                     }
@@ -2062,7 +1694,7 @@ void Menu::DrawMenu()
                         }
 
                         // Teleport Back
-                        if (settings::rage::playerlist::has_saved_position)
+                        if (settings::playerlist::has_saved_position)
                         {
                             if (ImAdd::ButtonAccent("Teleport Back", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
                             {
@@ -2074,8 +1706,8 @@ void Menu::DrawMenu()
                                         uintptr_t lp = memory->read<uintptr_t>(ri->second.address + Offsets::BasePart::Primitive);
                                         if (lp)
                                         {
-                                            for (int w = 0; w < 10000; w++) { memory->write<math::vector3>(lp + Offsets::Primitive::Position, settings::rage::playerlist::saved_position); memory->write<math::vector3>(lp + Offsets::Primitive::AssemblyLinearVelocity, math::vector3(0, 0, 0)); }
-                                            settings::rage::playerlist::has_saved_position = false;
+                                            for (int w = 0; w < 10000; w++) { memory->write<math::vector3>(lp + Offsets::Primitive::Position, settings::playerlist::saved_position); memory->write<math::vector3>(lp + Offsets::Primitive::AssemblyLinearVelocity, math::vector3(0, 0, 0)); }
+                                            settings::playerlist::has_saved_position = false;
                                         }
                                     }
                                 } catch (...) {}
@@ -2085,24 +1717,24 @@ void Menu::DrawMenu()
                         ImGui::Spacing();
 
                         // Spectate / Unspectate
-                        bool is_spec = settings::rage::playerlist::is_spectating;
+                        bool is_spec = settings::playerlist::is_spectating;
                         if (ImAdd::ButtonAccent(is_spec ? "Unspectate" : "Spectate", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
                         {
                             if (is_spec)
                             {
-                                if (game::camera != 0 && settings::rage::playerlist::original_camera_subject != 0)
-                                    memory->write<std::uint64_t>(game::camera + Offsets::Camera::CameraSubject, settings::rage::playerlist::original_camera_subject);
-                                settings::rage::playerlist::is_spectating = false;
-                                settings::rage::playerlist::spectate_target_name.clear();
-                                settings::rage::playerlist::original_camera_subject = 0;
+                                if (game::camera != 0 && settings::playerlist::original_camera_subject != 0)
+                                    memory->write<std::uint64_t>(game::camera + Offsets::Camera::CameraSubject, settings::playerlist::original_camera_subject);
+                                settings::playerlist::is_spectating = false;
+                                settings::playerlist::spectate_target_name.clear();
+                                settings::playerlist::original_camera_subject = 0;
                             }
                             else
                             {
                                 if (game::camera != 0)
                                 {
-                                    settings::rage::playerlist::original_camera_subject = memory->read<std::uint64_t>(game::camera + Offsets::Camera::CameraSubject);
-                                    settings::rage::playerlist::spectate_target_name = sel.name;
-                                    settings::rage::playerlist::is_spectating = true;
+                                    settings::playerlist::original_camera_subject = memory->read<std::uint64_t>(game::camera + Offsets::Camera::CameraSubject);
+                                    settings::playerlist::spectate_target_name = sel.name;
+                                    settings::playerlist::is_spectating = true;
                                 }
                             }
                         }
@@ -2116,9 +1748,9 @@ void Menu::DrawMenu()
             ImGui::PopStyleVar(2);
         }
         ImGui::End();
-        if (!m_bPlayerListOpen) settings::rage::playerlist::enabled = false;
+        if (!m_bPlayerListOpen) settings::playerlist::enabled = false;
     }
-    else { settings::rage::playerlist::enabled = false; }
+    else { settings::playerlist::enabled = false; }
 
     // --- Target leave notification ---
     {
@@ -2128,24 +1760,24 @@ void Menu::DrawMenu()
         const float NOTIF_DURATION = 4.0f; // seconds
 
         // Check if targeted player is still in the server
-        if (!settings::rage::playerlist::target_name.empty())
+        if (!settings::playerlist::target_name.empty())
         {
             bool target_found = false;
             {
                 std::lock_guard<std::mutex> lock(cache::mtx);
                 for (const auto& e : cache::cached_players)
                 {
-                    if (e.name == settings::rage::playerlist::target_name)
+                    if (e.name == settings::playerlist::target_name)
                     { target_found = true; break; }
                 }
             }
 
             if (!target_found && was_target_present)
             {
-                notif_text = settings::rage::playerlist::target_name + " left the server";
+                notif_text = settings::playerlist::target_name + " left the server";
                 notif_timer = NOTIF_DURATION;
-                settings::rage::playerlist::target_name.clear();
-                settings::rage::playerlist::target_address = 0;
+                settings::playerlist::target_name.clear();
+                settings::playerlist::target_address = 0;
             }
             was_target_present = target_found;
         }

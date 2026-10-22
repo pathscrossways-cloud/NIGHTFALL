@@ -102,15 +102,10 @@ void cache::run()
 		const auto detection = gamesupport::detect(game_id, place_id);
 
 		bool used_custom_cache = false;
-		bool was_pf = game::is_phantom_forces;
 		game::is_phantom_forces = (detection.key == gamesupport::GameKey::PhantomForces);
 		game::is_murder_mystery_2 = (detection.key == gamesupport::GameKey::MurderMystery2);
 		game::is_lumber_tycoon_2 = (detection.key == gamesupport::GameKey::LumberTycoon2);
 		game::is_deepwoken = (detection.key == gamesupport::GameKey::Deepwoken);
-
-		// Auto-switch to Silent Aim when entering PF
-		if (game::is_phantom_forces && !was_pf)
-			settings::aimbot::mode = 2;
 
 		if (game::is_phantom_forces)
 		{

@@ -1,9 +1,13 @@
-# NIGHTFALL — external Deepwoken suite
+# NIGHTFALL - external Deepwoken suite
 
 NIGHTFALL is a renamed, rebuilt and extended version of the cleaned external
-base. It adds a Deepwoken module (place `4111023553`, universe `1359573625`)
+base. It is focused on Deepwoken (place `4111023553`, universe `1359573625`)
 while keeping the original external architecture: no injection, no Lua
 executor, no remote calls.
+
+This build removes the old shooter/aim-assist modules entirely. There is no
+aimbot, silent aim, triggerbot, magic bullet, rapid fire, orbit, spinbot,
+desync, hitbox expander, hitsound or hit-tracer code in the package.
 
 ## Layout
 
@@ -18,8 +22,23 @@ source/                       full Visual Studio solution
 Run `NIGHTFALL.exe` as administrator, then launch Roblox. On first launch, or
 after a Roblox update, it fetches matching offsets for the attached client; this
 can take a few seconds. If you are offline, it falls back to the cached
-`offsets.json`. The overlay appears when the game window is focused. Deepwoken
-detection switches the tab bar to `Aimbot / Visuals / Deepwoken / Settings`.
+`offsets.json`.
+
+## Startup behaviour
+
+* The console stays visible while offsets are checked, while a version mismatch
+  is being confirmed, and while the overlay is initialising.
+* After a successful startup the console window is hidden automatically. This is
+  the default (`"hide_console": true`).
+* Startup failures keep the console open and print the error before waiting for
+  ENTER.
+* You can turn hiding off with **Settings > Hide Console After Startup** or by
+  setting `"hide_console": false` in `configs/external/config.json`.
+* Existing configs from earlier builds are migrated to `config_version: 2` so the
+  new default applies once; after that the checkbox controls it normally.
+
+Deepwoken detection switches the tab bar to
+`Deepwoken / Visuals / Movement / Settings`.
 
 ## Controls
 
@@ -33,27 +52,29 @@ Both keys can be changed in **Settings**.
 ## Deepwoken tab
 
 ### Combat
-* **Auto Parry** — watches newly replicated attack/effect objects in
+* **Auto Parry** - watches newly replicated attack/effect objects in
   `Workspace.Live`. `SpikeStabEff` queues a parry at roughly 0.60 s, matching the
   timing used by the reference script. Generic slashes/casts use the configurable
   base delay plus jitter.
-* **Auto Dodge** — `HitTendril` queues a dodge at roughly 0.59 s.
-* **Spam Fallback** — fixed-interval parry rhythm for attacks that do not spawn a
+* **Auto Dodge** - `HitTendril` queues a dodge at roughly 0.59 s.
+* **Spam Fallback** - fixed-interval parry rhythm for attacks that do not spawn a
   usable effect cue. It is suppressed while a cue parry is pending.
-* **Auto Attack (M1)** — clicks while a mob is inside the attack range.
-* **Humanized Timing** — random jitter on delays and intervals (enabled by
+* **Auto Attack (M1)** - clicks while a mob is inside the attack range.
+* **M1 Hold** - keeps the left mouse button down while a target is in range
+  instead of clicking at an interval.
+* **Humanized Timing** - random jitter on delays and intervals (enabled by
   default).
 
 ### Farm
-* **Auto Farm** — targets the nearest mob in `Workspace.Live`.
-* **Teleport Farm** — the player is placed in front of the mob along the current
+* **Auto Farm** - targets the nearest mob in `Workspace.Live`.
+* **Teleport Farm** - the player is placed in front of the mob along the current
   camera yaw, then M1 is sent. This is **high risk** and server-visible; keep it
   off on accounts you care about.
-* **Auto Loot** — finds chests in `Workspace.Thrown` (`Name == "Chest"`, a `Lid`
+* **Auto Loot** - finds chests in `Workspace.Thrown` (`Name == "Chest"`, a `Lid`
   child, or chest/crate/cache in the name), moves to them and presses `E`.
-* **Auto Campfire** — `Workspace.Thrown` and `Workspace.Destructibles` campfires,
+* **Auto Campfire** - `Workspace.Thrown` and `Workspace.Destructibles` campfires,
   same interaction path.
-* **Bring Mobs** — experimental write of nearby mob root positions. Usually
+* **Bring Mobs** - experimental write of nearby mob root positions. Usually
   rejected by ownership/replication; treat it as a toy, not a farming method.
 
 ### Visuals
@@ -68,12 +89,32 @@ Both keys can be changed in **Settings**.
   1 Jump). Filter by animation name or type.
 
 ### Stealth
-* **Input-Only Mode** — blocks every memory write originating from the Deepwoken
+* **Input-Only Mode** - blocks every memory write originating from the Deepwoken
   module (teleports, mob pulling). Only synthetic keyboard/mouse input remains.
-* **Panic on Low Health** — releases automation below a configurable HP
+* **Panic on Low Health** - releases automation below a configurable HP
   percentage.
 * The tab also documents, in plain language, why the external posture is safer
   than an executor and what it still cannot hide.
+
+## Movement tab
+
+* Speed, Jump Power and Fly with their keybinds.
+* **Noclip**.
+* **No Fall** - clamps lethal downward velocity on the local
+  `HumanoidRootPart` while falling. Normal jumps are left alone.
+* **Infinite Jump** - writes `Humanoid.Jump` while SPACE is held.
+* Tickrate, Gravity, No Jump Cooldown, Freeze Player and Anti AFK.
+
+No Fall and Infinite Jump are opt-in because they write replicated state. They
+are implemented in the external Deepwoken module, not through injection or Lua.
+Input-Only Mode disables both writes.
+
+## Visuals / Settings
+
+The generic Visuals tab keeps the ESP, lighting and world controls that are
+useful outside Deepwoken. Settings contains the menu keybind, panic key,
+watermark, streamproof, V-Sync, keybind list, FPS counter and the console
+option.
 
 ## What this is and is not
 
@@ -137,7 +178,7 @@ a matching versioned dump.
 ## Build
 
 Open `source/claudeai.sln`, select **Release | x64**, and build with toolset v143
-(Visual Studio 2022). Output: `build/NIGHTFALL.exe`.
+(Visual Studio 2022). Output: `source/build/NIGHTFALL.exe`.
 
 The binary is unsigned. External memory readers are frequently flagged by
 heuristics; see `SECURITY_NOTES.md` for the audit and the exact binary hash.

@@ -889,115 +889,10 @@ static bool is_player_knocked(const cache::entity_t& player)
 	return value;
 }
 
-static void draw_hitbox_3d(const cache::entity_t& entity, const math::matrix4& view, const math::vector2& dims, ImDrawList* draw, std::uint64_t local_player_address)
-{
-	if (!settings::visuals::view_hitbox)
-		return;
-
-	if (entity.instance.address == local_player_address)
-		return;
-
-	if (settings::rage::hitbox_expander::knock_check && is_player_knocked(entity))
-		return;
-
-	rbx::part_t hitbox_part{};
-	math::vector3 hitbox_pos{};
-	math::vector3 hitbox_size{};
-	math::matrix3 hitbox_rot{};
-	bool has_hitbox = false;
-
-	auto part_it = entity.parts.find("HumanoidRootPart");
-	if (part_it != entity.parts.end() && part_it->second.address != 0)
-	{
-		hitbox_part = part_it->second;
-		rbx::primitive_t prim = hitbox_part.get_primitive();
-		if (prim.address != 0)
-		{
-			hitbox_pos = prim.get_position();
-			hitbox_size = prim.get_size();
-			hitbox_rot = prim.get_rotation();
-			has_hitbox = (hitbox_size.x > 0 && hitbox_size.y > 0 && hitbox_size.z > 0);
-		}
-	}
-
-	if (!has_hitbox)
-		return;
-
-	math::vector3 expanded_size
-	{
-		settings::rage::hitbox_expander::size_x,
-		settings::rage::hitbox_expander::size_y,
-		settings::rage::hitbox_expander::size_z
-	};
-
-	static const math::vector3 corners[8] =
-	{
-		{-1, -1, -1}, {1, -1, -1}, {-1, 1, -1}, {1, 1, -1},
-		{-1, -1, 1}, {1, -1, 1}, {-1, 1, 1}, {1, 1, 1}
-	};
-
-	std::vector<ImVec2> projected_corners;
-	projected_corners.reserve(8);
-
-	for (const auto& corner : corners)
-	{
-		math::vector3 world = hitbox_pos + hitbox_rot * math::vector3
-		{
-			corner.x * expanded_size.x * 0.5f,
-			corner.y * expanded_size.y * 0.5f,
-			corner.z * expanded_size.z * 0.5f
-		};
-
-		math::vector2 screen{};
-		if (game::visengine.world_to_screen(world, screen, dims, view))
-		{
-			projected_corners.emplace_back(screen.x, screen.y);
-		}
-		else
-		{
-			projected_corners.emplace_back(-1.f, -1.f);
-		}
-	}
-
-	if (projected_corners.size() != 8)
-		return;
-
-	ImU32 box_color = IM_COL32(
-		static_cast<int>(settings::visuals::view_hitbox_color[0] * 255.f),
-		static_cast<int>(settings::visuals::view_hitbox_color[1] * 255.f),
-		static_cast<int>(settings::visuals::view_hitbox_color[2] * 255.f),
-		static_cast<int>(settings::visuals::view_hitbox_color[3] * 255.f)
-	);
-
-	ImDrawListFlags old_flags = draw->Flags;
-	draw->Flags |= ImDrawListFlags_AntiAliasedLines;
-
-	const int edges[12][2] =
-	{
-		{0, 1}, {1, 3}, {3, 2}, {2, 0},
-		{4, 5}, {5, 7}, {7, 6}, {6, 4},
-		{0, 4}, {1, 5}, {2, 6}, {3, 7}
-	};
-
-	for (int i = 0; i < 12; i++)
-	{
-		int idx1 = edges[i][0];
-		int idx2 = edges[i][1];
-
-		if (projected_corners[idx1].x >= 0 && projected_corners[idx1].y >= 0 &&
-			projected_corners[idx2].x >= 0 && projected_corners[idx2].y >= 0)
-		{
-			draw->AddLine(projected_corners[idx1], projected_corners[idx2], box_color, 1.0f);
-		}
-	}
-
-	draw->Flags = old_flags;
-}
-
 void esp::run()
 {
 	// Early exit if no visuals are enabled
-	if (!settings::visuals::enable_enemies && !settings::visuals::enable_client && !settings::visuals::view_hitbox)
+	if (!settings::visuals::enable_enemies && !settings::visuals::enable_client)
 	{
 		return;
 	}
@@ -1031,7 +926,7 @@ void esp::run()
 	g_esp_fade_state.client_flags_opacity = update_fade_if_needed(g_esp_fade_state.client_flags_opacity, settings::visuals::client_flags, settings::visuals::fade_in_speed, settings::visuals::fade_out_speed);
 	g_esp_fade_state.client_chams_opacity = update_fade_if_needed(g_esp_fade_state.client_chams_opacity, settings::visuals::client_chams, settings::visuals::fade_in_speed, settings::visuals::fade_out_speed);
 
-	if (!settings::visuals::enable_enemies && !settings::visuals::enable_client && !settings::visuals::view_hitbox)
+	if (!settings::visuals::enable_enemies && !settings::visuals::enable_client)
 	{
 		return;
 	}
@@ -1119,13 +1014,10 @@ void esp::run()
 		(cache::cached_local_player.instance.address != 0 && entity.instance.address == cache::cached_local_player.instance.address);
 
 		// Early skip for disabled player types
-		if (!settings::visuals::view_hitbox)
+		if ((is_local_player && !settings::visuals::enable_client) ||
+			(!is_local_player && !settings::visuals::enable_enemies))
 		{
-			if ((is_local_player && !settings::visuals::enable_client) ||
-				(!is_local_player && !settings::visuals::enable_enemies))
-			{
-				continue;
-			}
+			continue;
 		}
 
 		// Skip knocked players only for non-local
@@ -1141,7 +1033,7 @@ void esp::run()
 		}
 
 		// Skip whitelisted players if ignore setting is on
-		bool is_whitelisted_player = !is_local_player && settings::rage::is_whitelisted(entity.name);
+		bool is_whitelisted_player = !is_local_player && settings::playerlist::is_whitelisted(entity.name);
 		if (is_whitelisted_player && settings::visuals::ignore_whitelisted)
 		{
 			continue;
@@ -1233,10 +1125,6 @@ void esp::run()
 
 		if (!valid || left >= right || top >= bottom)
 		{
-			if (settings::visuals::view_hitbox)
-			{
-				draw_hitbox_3d(entity, view, dims, draw, local_player_address);
-			}
 			continue;
 		}
 
@@ -1351,7 +1239,7 @@ void esp::run()
 			if (is_whitelisted_player) box_col = helper::apply_opacity(IM_COL32(77, 255, 77, 255), opacity_multiplier * box_fade);
 
 			// Target override — red box for targeted player
-			if (!is_local_player && !settings::rage::playerlist::target_name.empty() && entity.name == settings::rage::playerlist::target_name)
+			if (!is_local_player && !settings::playerlist::target_name.empty() && entity.name == settings::playerlist::target_name)
 				box_col = helper::apply_opacity(IM_COL32(255, 50, 50, 255), opacity_multiplier * box_fade);
 
 			if (settings::visuals::box_type == 0)
@@ -1886,7 +1774,7 @@ void esp::run()
 		}
 
 		// Target indicator below ESP box
-		if (!is_local_player && !settings::rage::playerlist::target_name.empty() && entity.name == settings::rage::playerlist::target_name)
+		if (!is_local_player && !settings::playerlist::target_name.empty() && entity.name == settings::playerlist::target_name)
 		{
 			const char* tag_text = "[TARGET]";
 			ImU32 tag_col = helper::apply_opacity(IM_COL32(255, 50, 50, 255), opacity_multiplier);
@@ -2075,7 +1963,6 @@ void esp::run()
 			}
 		}
 
-		draw_hitbox_3d(entity, view, dims, draw, local_player_address);
 	}
 
 	if (settings::custom_entities::show_custom_entities)
