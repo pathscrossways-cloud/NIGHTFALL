@@ -37,10 +37,11 @@ network path.
    `PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION |
    PROCESS_QUERY_INFORMATION`.
 4. **Single-purpose networking.** The only network import is `WINHTTP.dll`, used
-   by the offset updater. It performs one HTTPS GET, validates the JSON, and
-   writes it only when the version matches the running Roblox client. No data is
-   uploaded, no remote code is executed, and the Deepwoken module itself has no
-   network code.
+   by the offset updater. It performs the offset fetch over HTTPS (the latest
+   file, then a versioned fallback if needed), validates the JSON, and writes it
+   only when the version matches the running Roblox client. No data is uploaded,
+   no remote code is executed, and the Deepwoken module itself has no network
+   code.
 5. **Distribution cleanup.** `.vs`, `build/`, the old intermediate directory and
    the machine-specific `claudeai.vcxproj.user` are excluded.
 
@@ -49,6 +50,8 @@ network path.
 * Default endpoint: `https://offsets.imtheo.lol/offsets.json`.
 * Runs only when `offsets.json` is missing or its `"Roblox Version"` differs from
   the attached Roblox client.
+* Provider data is for the standard LIVE Roblox client; the exact-version check
+  rejects other channels.
 * Direct HTTPS only; WinHTTP certificate validation is left enabled and redirects
   and proxy auto-discovery are disabled.
 * Response size is capped at 2 MiB. The JSON must contain an `"Offsets"` object

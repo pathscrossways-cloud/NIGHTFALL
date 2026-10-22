@@ -84,8 +84,8 @@ sends input with `SendInput`. It does **not**:
 * execute Lua or require an executor,
 * fire `RemoteEvent` / `RemoteFunction` calls,
 * patch the Roblox client or Hyperion,
-* upload data or fetch remote code. Its only network request is an optional HTTPS
-  GET to the configured offsets provider when `offsets.json` is missing or stale.
+* upload data or fetch remote code. Its only network traffic is to the configured
+  offsets provider: one or two HTTPS GETs when `offsets.json` is missing or stale.
 
 That means it cannot make Deepwoken's server accept impossible actions. Parry and
 dodge are timing assistance; teleport farming and mob pulling remain detectable
@@ -130,7 +130,9 @@ Disable or change it in `configs/external/config.json`:
 ```
 
 Only `https://` URLs are accepted. A custom provider must return the same
-`"Roblox Version"` + `"Offsets"` JSON shape.
+`"Roblox Version"` + `"Offsets"` JSON shape. The default provider targets the
+standard LIVE Roblox client; other channels are rejected unless the provider has
+a matching versioned dump.
 
 ## Build
 
