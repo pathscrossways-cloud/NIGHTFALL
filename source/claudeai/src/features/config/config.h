@@ -28,6 +28,8 @@ namespace external_config
 	inline std::string cheat_name = "NIGHTFALL";
 	inline std::string autoload_config = "";
 	inline bool hide_console = false;
+	inline bool offsets_auto_update = true;
+	inline std::string offsets_provider_url = "https://offsets.imtheo.lol/offsets.json";
 
 	void load();
 	void save();

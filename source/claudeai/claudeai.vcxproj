@@ -130,7 +130,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <UACExecutionLevel>RequireAdministrator</UACExecutionLevel>
       <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>shlwapi.lib;d3d11.lib;freetype.lib;d3dx11.lib;dxgi.lib;blake3.lib;zstd_static.lib;ntdll.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>shlwapi.lib;d3d11.lib;freetype.lib;d3dx11.lib;dxgi.lib;blake3.lib;zstd_static.lib;ntdll.lib;winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <IgnoreSpecificDefaultLibraries>msvcrt.lib;msvcrtd.lib;zlib.lib;zlib1.lib;brotlicommon.lib;brotlidec.lib;brotlienc.lib;bz2.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
       <AdditionalOptions>/FORCE:MULTIPLE /ignore:4099 %(AdditionalOptions)</AdditionalOptions>
     </Link>
@@ -153,7 +153,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <UACExecutionLevel>RequireAdministrator</UACExecutionLevel>
       <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>shlwapi.lib;d3d11.lib;freetype.lib;d3dx11.lib;dxgi.lib;blake3.lib;zstd_static.lib;ntdll.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>shlwapi.lib;d3d11.lib;freetype.lib;d3dx11.lib;dxgi.lib;blake3.lib;zstd_static.lib;ntdll.lib;winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <IgnoreSpecificDefaultLibraries>msvcrt.lib;msvcrtd.lib;zlib.lib;zlib1.lib;brotlicommon.lib;brotlidec.lib;brotlienc.lib;bz2.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
       <AdditionalOptions>/FORCE:MULTIPLE /ignore:4099 %(AdditionalOptions) </AdditionalOptions>
     </Link>
@@ -426,6 +426,7 @@
     <ClInclude Include="src\sdk\math\math.h" />
     <ClInclude Include="src\Offsets\Offsets.hpp" />
     <ClInclude Include="src\Offsets\OffsetLoader.hpp" />
+    <ClInclude Include="src\Offsets\OffsetUpdater.hpp" />
     <ClInclude Include="src\sdk\sdk.h" />
     <ClInclude Include="src\settings.h" />
     <ClInclude Include="src\wallcheck\obb.h" />

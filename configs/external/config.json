@@ -1,5 +1,7 @@
 {
     "autoload_config": "",
     "cheat_name": "NIGHTFALL",
-    "hide_console": false
+    "hide_console": false,
+    "offsets_auto_update": true,
+    "offsets_provider_url": "https://offsets.imtheo.lol/offsets.json"
 }

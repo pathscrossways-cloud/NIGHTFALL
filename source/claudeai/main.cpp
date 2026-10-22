@@ -1,8 +1,9 @@
 #include "include.hxx"
 #include <Offsets/OffsetLoader.hpp>
+#include <Offsets/OffsetUpdater.hpp>
 #include <features/config/config.h>
 
-int main()
+int main(int argc, char** argv)
 {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
@@ -10,6 +11,32 @@ int main()
     external_config::load();
 
     printf("=== %s ===\n\n", external_config::cheat_name.c_str());
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+
+        if (arg == "--help" || arg == "-h") {
+            printf("Usage: %s [--update-offsets [version]]\n", argv[0]);
+            printf("  --update-offsets        Fetch the latest offsets.json and exit\n");
+            printf("  --update-offsets <ver>  Fetch offsets for a specific Roblox version\n");
+            return 0;
+        }
+
+        if (arg == "--update-offsets") {
+            std::string expected = (i + 1 < argc) ? argv[i + 1] : "";
+            OffsetUpdater::Result result = OffsetUpdater::UpdateLatest(expected);
+
+            if (!result.ok) {
+                printf("[offsets] update failed: %s\n", result.message.c_str());
+                return 1;
+            }
+
+            printf("[offsets] %s\n", result.message.c_str());
+            int loaded = OffsetLoader::LoadOffsets();
+            printf("[offsets] load result: %d\n", loaded);
+            return (loaded == 1) ? 0 : 1;
+        }
+    }
 
     static const char* BINARY_NAME = ("RobloxPlayerBeta.exe");
 
@@ -32,14 +59,20 @@ int main()
     }
     printf("Module found!\n");
 
+    // Determine the running Roblox version before touching offsets.
+    std::string robloxVersion = OffsetLoader::GetRobloxVersionFromProcess(memory->get_process_handle(), memory->get_process_id());
+
+    if (external_config::offsets_auto_update) {
+        OffsetUpdater::Result update = OffsetUpdater::EnsureOffsets(robloxVersion);
+        if (!update.message.empty())
+            printf("[offsets] %s\n", update.message.c_str());
+    }
+
     // Load offsets from JSON (creates offsets.json if missing)
     int offsetResult = OffsetLoader::LoadOffsets();
     if (offsetResult == -1) {
         printf("WARNING: offsets.json has errors, using built-in defaults\n");
     }
-
-    // Check Roblox version
-    std::string robloxVersion = OffsetLoader::GetRobloxVersionFromProcess(memory->get_process_handle(), memory->get_process_id());
 
     bool version_mismatch = false;
 
@@ -56,12 +89,15 @@ int main()
             printf("\n");
             printf("  Your offsets are OUTDATED.\n");
             printf("\n");
-            printf("  HOW TO UPDATE:\n");
-            printf("  1. Find a website that provides Roblox\n");
-            printf("     offsets in JSON format\n");
-            printf("  2. Save/replace the file as 'offsets.json'\n");
-            printf("     in the same folder as this exe\n");
-            printf("  3. Restart the cheat\n");
+            printf("  AUTOMATIC UPDATE FAILED.\n");
+            printf("  The cheat could not download matching offsets\n");
+            printf("  from the configured provider.\n");
+            printf("\n");
+            printf("  HOW TO UPDATE MANUALLY:\n");
+            printf("  1. Run: NIGHTFALL.exe --update-offsets\n");
+            printf("  2. Or download offsets.json from\n");
+            printf("     https://offsets.imtheo.lol/offsets.json\n");
+            printf("  3. Save it next to NIGHTFALL.exe and restart\n");
             printf("========================================\n");
             printf("\n");
             printf("Press ENTER to continue with outdated offsets (may crash)...\n");
@@ -78,11 +114,10 @@ int main()
             printf("  Roblox version:   %s\n", robloxVersion.c_str());
             printf("\n");
             printf("  HOW TO FIX:\n");
-            printf("  1. Find a website that provides Roblox\n");
-            printf("     offsets in JSON format\n");
-            printf("  2. Save the file as 'offsets.json'\n");
-            printf("     in the same folder as this exe\n");
-            printf("  3. Restart the cheat\n");
+            printf("  1. Run: NIGHTFALL.exe --update-offsets\n");
+            printf("  2. Or download offsets.json from\n");
+            printf("     https://offsets.imtheo.lol/offsets.json\n");
+            printf("  3. Save it next to NIGHTFALL.exe and restart\n");
             printf("========================================\n");
             printf("\n");
             printf("Press ENTER to continue with outdated offsets (may crash)...\n");

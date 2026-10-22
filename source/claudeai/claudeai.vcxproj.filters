@@ -239,6 +239,9 @@
     <ClInclude Include="src\Offsets\OffsetLoader.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\Offsets\OffsetUpdater.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\sdk\sdk.h">
       <Filter>Header Files</Filter>
     </ClInclude>

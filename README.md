@@ -9,14 +9,17 @@ executor, no remote calls.
 
 ```
 NIGHTFALL.exe                 prebuilt Release x64 binary
-configs/external/config.json  overlay settings (name, autoload, console)
+offsets.json                  cached offsets (auto-updated on launch)
+configs/external/config.json  overlay + offset updater settings
 source/                       full Visual Studio solution
                               (no .vs, no build intermediates, no .user file)
 ```
 
-Run `NIGHTFALL.exe` as administrator, then launch Roblox. The overlay appears
-when the game window is focused. Deepwoken detection switches the tab bar to
-`Aimbot / Visuals / Deepwoken / Settings`.
+Run `NIGHTFALL.exe` as administrator, then launch Roblox. On first launch, or
+after a Roblox update, it fetches matching offsets for the attached client; this
+can take a few seconds. If you are offline, it falls back to the cached
+`offsets.json`. The overlay appears when the game window is focused. Deepwoken
+detection switches the tab bar to `Aimbot / Visuals / Deepwoken / Settings`.
 
 ## Controls
 
@@ -80,7 +83,9 @@ sends input with `SendInput`. It does **not**:
 * inject a DLL or create a remote thread,
 * execute Lua or require an executor,
 * fire `RemoteEvent` / `RemoteFunction` calls,
-* patch the Roblox client or Hyperion.
+* patch the Roblox client or Hyperion,
+* upload data or fetch remote code. Its only network request is an optional HTTPS
+  GET to the configured offsets provider when `offsets.json` is missing or stale.
 
 That means it cannot make Deepwoken's server accept impossible actions. Parry and
 dodge are timing assistance; teleport farming and mob pulling remain detectable
@@ -93,6 +98,39 @@ by server heuristics. Input-Only Mode is the recommended posture.
   animated violet shimmer underline.
 * Live FPS card, keybind HUD card, watermark and panic key.
 * Widget states, sliders, tabs and scrollbars share the same palette.
+
+## Offset auto-update
+
+Roblox offsets change on most client updates. NIGHTFALL compares the
+`"Roblox Version"` in `offsets.json` with the attached client and only downloads
+when they differ.
+
+* **Provider:** `https://offsets.imtheo.lol/offsets.json` (theo's offsets)
+* **Transport:** WinHTTP, direct HTTPS, certificate validation on, redirects and
+  proxy auto-discovery disabled
+* **Validation:** JSON schema and critical offset ranges are checked; the version
+  must match the running client or the file is rejected
+* **Write:** `offsets.json.tmp` is moved over `offsets.json`; the previous file is
+  kept as `offsets.json.bak`
+* **Fallback:** if the network fails, cached or built-in offsets are used and the
+  console shows a warning
+
+Manual update (Roblox does not need to be running):
+
+```powershell
+NIGHTFALL.exe --update-offsets
+NIGHTFALL.exe --update-offsets version-9ac8595712b447a7
+```
+
+Disable or change it in `configs/external/config.json`:
+
+```json
+"offsets_auto_update": true,
+"offsets_provider_url": "https://offsets.imtheo.lol/offsets.json"
+```
+
+Only `https://` URLs are accepted. A custom provider must return the same
+`"Roblox Version"` + `"Offsets"` JSON shape.
 
 ## Build
 

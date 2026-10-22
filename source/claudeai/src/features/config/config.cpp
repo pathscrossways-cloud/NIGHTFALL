@@ -1213,6 +1213,8 @@ void external_config::ensure()
 		j["cheat_name"] = "NIGHTFALL";
 		j["autoload_config"] = "";
 		j["hide_console"] = false;
+		j["offsets_auto_update"] = true;
+		j["offsets_provider_url"] = "https://offsets.imtheo.lol/offsets.json";
 
 		std::ofstream f(path);
 		if (f.is_open())
@@ -1244,6 +1246,12 @@ void external_config::load()
 		if (j.contains("hide_console") && j["hide_console"].is_boolean())
 			external_config::hide_console = j["hide_console"].get<bool>();
 
+		if (j.contains("offsets_auto_update") && j["offsets_auto_update"].is_boolean())
+			external_config::offsets_auto_update = j["offsets_auto_update"].get<bool>();
+
+		if (j.contains("offsets_provider_url") && j["offsets_provider_url"].is_string())
+			external_config::offsets_provider_url = j["offsets_provider_url"].get<std::string>();
+
 	}
 	catch (...) {}
 }
@@ -1257,6 +1265,8 @@ void external_config::save()
 	j["cheat_name"] = external_config::cheat_name;
 	j["autoload_config"] = external_config::autoload_config;
 	j["hide_console"] = external_config::hide_console;
+	j["offsets_auto_update"] = external_config::offsets_auto_update;
+	j["offsets_provider_url"] = external_config::offsets_provider_url;
 
 	std::ofstream f(path);
 	if (f.is_open())

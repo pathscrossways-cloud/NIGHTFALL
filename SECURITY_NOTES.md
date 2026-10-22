@@ -9,8 +9,9 @@ found.
 Checked and ruled out:
 
 * no Discord/Telegram webhooks, C2 domains, paste sites or raw-IP callbacks
-* no HTTP or socket library in the import table (`WS2_32`, `WSOCK32`, `WININET`,
-  `WINHTTP`, `URLMON` are absent — verified with `dumpbin /imports`)
+* no general-purpose socket or HTTP stack. `WS2_32`, `WSOCK32`, `WININET` and
+  `URLMON` are absent. The only network import is `WINHTTP.dll`, used by the
+  opt-in offset updater described below (verified with `dumpbin /imports`)
 * no persistence (Run keys, scheduled tasks, startup folder, services)
 * no browser, cookie, credential, clipboard or keystroke access
 * no injection into other processes, no remote thread creation, no `LoadLibrary`
@@ -21,7 +22,8 @@ Checked and ruled out:
 
 The two network entry points in the original source were already stubbed
 (`c_avatar_3d_api::http_get` returns an empty buffer and the mesh downloader
-returns `false`). They remain disabled.
+returns `false`). They remain disabled. The offset updater is the only active
+network path.
 
 ## Hardening applied in this build
 
@@ -34,10 +36,32 @@ returns `false`). They remain disabled.
 3. **Least-privilege process handle.** `PROCESS_ALL_ACCESS` was replaced with
    `PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION |
    PROCESS_QUERY_INFORMATION`.
-4. **No networking imports.** The produced binary links no socket or HTTP
-   library. The Deepwoken module adds no network code.
+4. **Single-purpose networking.** The only network import is `WINHTTP.dll`, used
+   by the offset updater. It performs one HTTPS GET, validates the JSON, and
+   writes it only when the version matches the running Roblox client. No data is
+   uploaded, no remote code is executed, and the Deepwoken module itself has no
+   network code.
 5. **Distribution cleanup.** `.vs`, `build/`, the old intermediate directory and
    the machine-specific `claudeai.vcxproj.user` are excluded.
+
+## Offset updater
+
+* Default endpoint: `https://offsets.imtheo.lol/offsets.json`.
+* Runs only when `offsets.json` is missing or its `"Roblox Version"` differs from
+  the attached Roblox client.
+* Direct HTTPS only; WinHTTP certificate validation is left enabled and redirects
+  and proxy auto-discovery are disabled.
+* Response size is capped at 2 MiB. The JSON must contain an `"Offsets"` object
+  and sane critical values; the version must match the running client, otherwise
+  nothing is written.
+* Writes through `offsets.json.tmp` and keeps the previous file as
+  `offsets.json.bak`; a failure leaves the existing file untouched.
+* TLS authenticates the endpoint, but the JSON is not separately signed. A
+  compromised provider could return well-formed but wrong offsets. Use a provider
+  you trust; the critical-field checks catch corruption, not a maliciously
+  crafted file.
+* Disable with `"offsets_auto_update": false` in `configs/external/config.json`.
+* `NIGHTFALL.exe --update-offsets` performs the same fetch manually and exits.
 
 ## Deepwoken module audit
 
@@ -69,10 +93,13 @@ for `NIGHTFALL.exe`. Historical detections of the original base archive remain i
 the machine's Defender history; those are heuristic detections of an external
 game-memory tool, not evidence of a payload.
 
+The offset updater adds `WINHTTP.dll` to the import table. That is expected for
+the HTTPS fetch described above and does not grant remote control.
+
 ## Hash
 
 SHA-256 of `NIGHTFALL.exe`:
 
 ```
-D6A5A0EAB438AF67A03D8180CA18CB4109E72CA13CB6BD777AFD43A3CB8FC505
+20CA3E3AFB196C175B704914383081B35A57995FCC07CEAFFAE592637F82198E
 ```
