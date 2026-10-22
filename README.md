@@ -15,6 +15,7 @@ desync, hitbox expander, hitsound or hit-tracer code in the package.
 NIGHTFALL.exe                 prebuilt Release x64 binary
 offsets.json                  cached offsets (auto-updated on launch)
 configs/external/config.json  overlay + offset updater settings
+DEEPWOKEN_ANTICHEAT.md        threat model, risk table and safe-mode notes
 source/                       full Visual Studio solution
                               (no .vs, no build intermediates, no .user file)
 ```
@@ -60,18 +61,20 @@ Both keys can be changed in **Settings**.
 * **Spam Fallback** - fixed-interval parry rhythm for attacks that do not spawn a
   usable effect cue. It is suppressed while a cue parry is pending.
 * **Auto Attack (M1)** - clicks while a mob is inside the attack range.
-* **M1 Hold** - keeps the left mouse button down while a target is in range
-  instead of clicking at an interval.
-* **Humanized Timing** - random jitter on delays and intervals (enabled by
-  default).
+* **M1 Hold** - keeps the left mouse button down while a target is in range,
+  with short randomized releases instead of holding forever.
+* **Humanized Timing** - random jitter on delays and intervals, variable key
+  hold durations, occasional attack pauses, and a configurable **Reaction Miss
+  Chance** (default 12%) so parry coverage is not perfect.
 
 ### Farm
 * **Auto Farm** - targets the nearest mob in `Workspace.Live`.
 * **Teleport Farm** - the player is placed in front of the mob along the current
-  camera yaw, then M1 is sent. This is **high risk** and server-visible; keep it
-  off on accounts you care about.
+  camera yaw, then M1 is sent. This is **critical risk** and server-visible; it
+  is off by default and disabled in Server-Safe Mode.
 * **Auto Loot** - finds chests in `Workspace.Thrown` (`Name == "Chest"`, a `Lid`
-  child, or chest/crate/cache in the name), moves to them and presses `E`.
+  child, or chest/crate/cache in the name). In Input-Only Mode it only interacts
+  with chests already within reach; it never teleports.
 * **Auto Campfire** - `Workspace.Thrown` and `Workspace.Destructibles` campfires,
   same interaction path.
 * **Bring Mobs** - experimental write of nearby mob root positions. Usually
@@ -89,25 +92,34 @@ Both keys can be changed in **Settings**.
   1 Jump). Filter by animation name or type.
 
 ### Stealth
+* **Server-Safe Mode** - enabled by default and strongly recommended. It forces
+  Input-Only Mode and humanized timing, turns off spam parry, teleport farm and
+  bring-mobs, and disables noclip, speed, jump power, fly, no-fall, infinite
+  jump, tickrate, gravity, no-jump-cooldown and freeze-player while Deepwoken is
+  active.
 * **Input-Only Mode** - blocks every memory write originating from the Deepwoken
   module (teleports, mob pulling). Only synthetic keyboard/mouse input remains.
+* **Reaction Miss Chance** - deliberately skips some cues so parry/dodge
+  coverage is not perfect.
 * **Panic on Low Health** - releases automation below a configurable HP
   percentage.
-* The tab also documents, in plain language, why the external posture is safer
-  than an executor and what it still cannot hide.
+* The tab documents why the external posture is safer than an executor and what
+  it still cannot hide. See `DEEPWOKEN_ANTICHEAT.md` for the full threat model.
 
 ## Movement tab
 
 * Speed, Jump Power and Fly with their keybinds.
 * **Noclip**.
 * **No Fall** - clamps lethal downward velocity on the local
-  `HumanoidRootPart` while falling. Normal jumps are left alone.
-* **Infinite Jump** - writes `Humanoid.Jump` while SPACE is held.
+  `HumanoidRootPart` while falling. Normal jumps are left alone. This is a
+  replicated write, off by default and disabled in Server-Safe Mode.
+* **Infinite Jump** - repeats synthetic SPACE taps while SPACE is held. It does
+  not write `Humanoid.Jump`, but repeated airborne jumps are still detectable.
 * Tickrate, Gravity, No Jump Cooldown, Freeze Player and Anti AFK.
 
-No Fall and Infinite Jump are opt-in because they write replicated state. They
-are implemented in the external Deepwoken module, not through injection or Lua.
-Input-Only Mode disables both writes.
+No Fall and Infinite Jump are opt-in. Server-Safe Mode disables both, along with
+speed, jump power, fly, noclip, tickrate, gravity, no-jump-cooldown and
+freeze-player, while Deepwoken is active.
 
 ## Visuals / Settings
 
@@ -115,6 +127,22 @@ The generic Visuals tab keeps the ESP, lighting and world controls that are
 useful outside Deepwoken. Settings contains the menu keybind, panic key,
 watermark, streamproof, V-Sync, keybind list, FPS counter and the console
 option.
+
+## Anti-cheat posture
+
+The short version:
+
+* Executor-style bans usually come from injection, Luau execution, remotes or
+  impossible server traffic. NIGHTFALL does none of those.
+* Deepwoken can still ban from server-side behavior: teleports, movement
+  envelope violations, perfect parry rates, impossible interactions and writes
+  to objects you do not own.
+* A kernel anti-cheat can still observe an external process opening a handle to
+  Roblox. External is not invisible.
+
+Server-Safe Mode is the default because it removes the highest-signal mistakes.
+It cannot guarantee immunity. Read `DEEPWOKEN_ANTICHEAT.md` for the layer-by-layer
+breakdown, feature risk table and operating rules.
 
 ## What this is and is not
 
@@ -130,7 +158,9 @@ sends input with `SendInput`. It does **not**:
 
 That means it cannot make Deepwoken's server accept impossible actions. Parry and
 dodge are timing assistance; teleport farming and mob pulling remain detectable
-by server heuristics. Input-Only Mode is the recommended posture.
+by server heuristics. Server-Safe Mode / Input-Only Mode is the recommended
+posture, and no external client can guarantee that an account will not be
+banned.
 
 ## UI
 

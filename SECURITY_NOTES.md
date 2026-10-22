@@ -41,8 +41,9 @@ network path.
 2. **Removed the dead arbitrary-host follower.** The mesh downloader no longer
    parses a `location` / `url` field from a response and requests it.
 3. **Least-privilege process handle.** `PROCESS_ALL_ACCESS` was replaced with
-   `PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION |
-   PROCESS_QUERY_INFORMATION`.
+   `PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_LIMITED_INFORMATION`.
+   There is no `VirtualAllocEx` / `VirtualProtectEx` path, so
+   `PROCESS_VM_OPERATION` was removed as well.
 4. **Single-purpose networking.** The only network import is `WINHTTP.dll`, used
    by the offset updater. It performs the offset fetch over HTTPS (the latest
    file, then a versioned fallback if needed), validates the JSON, and writes it
@@ -55,6 +56,12 @@ network path.
    succeeds. Offset prompts, version mismatches and startup failures keep it
    visible. `config_version: 2` migrates old configs to the hidden-console
    default once.
+7. **Deepwoken Server-Safe Mode.** Enabled by default. While Deepwoken is active
+   it forces Input-Only, humanized timing and reaction misses, and switches off
+   teleport farm, bring-mobs, noclip, speed, jump power, fly, no-fall, infinite
+   jump, tickrate, gravity, no-jump-cooldown and freeze-player. It also clamps
+   the attack interval to a human-plausible minimum. See
+   `DEEPWOKEN_ANTICHEAT.md` for the risk table and limitations.
 
 ## Offset updater
 
@@ -81,12 +88,14 @@ network path.
 
 * Reads only `Workspace`, `Workspace.Live`, `Workspace.Thrown`,
   `Workspace.Destructibles`, the local character/Humanoid and the camera.
-* Automation is keyboard/mouse `SendInput` plus repeated local
-  HumanoidRootPart position writes for teleports.
+* Automation is keyboard/mouse `SendInput`. Optional writes are limited to
+  local HumanoidRootPart velocity/position and mob root positions, and every one
+  of those paths is disabled by Server-Safe Mode / Input-Only Mode.
+* Infinite Jump is synthetic SPACE input, not a `Humanoid.Jump` write.
 * No Lua, no `RemoteEvent` / `RemoteFunction`, no bytecode, no script injection.
 * No file drops, no registry writes, no scheduled tasks.
-* Workspace scans are bounded (per-entity read budgets, 100 ms cadence) and stop
-  when Deepwoken is not the detected place.
+* Workspace scans are bounded (per-entity read budgets, 85-125 ms jittered
+  cadence) and stop when Deepwoken is not the detected place.
 
 ## Anti-cheat posture (honest version)
 
@@ -95,10 +104,16 @@ is no magic bypass here: nothing is injected, so there is no module for Hyperion
 to scan, and no executor for Deepwoken's server checks to fingerprint. That is
 the whole advantage.
 
-Deepwoken itself still validates movement and combat on the server. **Input-Only
-Mode** removes all writes from this module and leaves only humanised input.
-Teleport farming and mob pulling are explicitly labelled high-risk because they
-can be observed server-side. Use them only where you accept that risk.
+Deepwoken itself still validates movement and combat on the server. **Server-Safe
+Mode** (default) forces Input-Only and disables every replicated write from this
+module, leaving only humanised input with deliberate reaction misses. Teleport
+farming and mob pulling are explicitly labelled critical-risk because they can
+be observed server-side. Use them only where you accept that risk.
+
+This is not a guaranteed bypass. A kernel anti-cheat can still observe an
+external process with a handle to Roblox, server heuristics can still flag
+behavior, and reports/manual review bypass every client-side consideration.
+`DEEPWOKEN_ANTICHEAT.md` documents the full threat model.
 
 ## Scan note
 
@@ -115,5 +130,5 @@ the HTTPS fetch described above and does not grant remote control.
 SHA-256 of `NIGHTFALL.exe`:
 
 ```
-CB1A5560611A705AB130511BC35260039AF1AA647C47D36C37D01A9C03C1CF14
+E14822B71A1BFE3AEE79957CA5FBB5ADBFE9C9770DFB63CE90B126A39BD7471A
 ```

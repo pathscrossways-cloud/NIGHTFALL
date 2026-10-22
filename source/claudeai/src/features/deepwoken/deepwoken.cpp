@@ -24,6 +24,7 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -45,19 +46,26 @@ namespace
 		std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 	}
 
+	std::mt19937& rng()
+	{
+		static std::mt19937 generator{ std::random_device{}() };
+		return generator;
+	}
+
 	int random_int(int min, int max)
 	{
 		if (max <= min)
 			return min;
-		return min + (std::rand() % (max - min + 1));
+		std::uniform_int_distribution<int> distribution(min, max);
+		return distribution(rng());
 	}
 
 	float random_float(float min, float max)
 	{
 		if (max <= min)
 			return min;
-		const float t = static_cast<float>(std::rand() % 10000) / 10000.f;
-		return min + (max - min) * t;
+		std::uniform_real_distribution<float> distribution(min, max);
+		return distribution(rng());
 	}
 
 	std::string lower_copy(std::string value)
@@ -91,7 +99,10 @@ namespace
 		input.ki.dwFlags = 0;
 		SendInput(1, &input, sizeof(INPUT));
 
-		sleep_ms(hold_ms);
+		const int actual_hold = settings::deepwoken::legit_mode
+			? random_int(35, 85)
+			: hold_ms;
+		sleep_ms(actual_hold);
 
 		input.ki.dwFlags = KEYEVENTF_KEYUP;
 		SendInput(1, &input, sizeof(INPUT));
@@ -104,7 +115,10 @@ namespace
 		input.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
 		SendInput(1, &input, sizeof(INPUT));
 
-		sleep_ms(hold_ms);
+		const int actual_hold = settings::deepwoken::legit_mode
+			? random_int(40, 90)
+			: hold_ms;
+		sleep_ms(actual_hold);
 
 		input.mi.dwFlags = MOUSEEVENTF_LEFTUP;
 		SendInput(1, &input, sizeof(INPUT));
@@ -381,53 +395,91 @@ namespace
 		teleport_primitive(primitive, target);
 	}
 
-	// Deepwoken movement helpers ported from the Project Rain movement tab.
-	// They are intentionally opt-in because both touch replicated state.
-	void movement_tick()
+	// Server-Safe Mode is intentionally opinionated: it keeps the Deepwoken
+	// module on the input-only path and switches off every feature that produces
+	// replicated position/velocity writes. A user can still disable it from the
+	// Stealth tab, but the safe posture is the default and survives restarts.
+	void enforce_safe_mode()
 	{
-		if (settings::deepwoken::input_only)
+		if (!settings::deepwoken::safe_mode)
 			return;
 
-		const bool no_fall = settings::movement::no_fall::enabled;
+		settings::deepwoken::input_only = true;
+		settings::deepwoken::legit_mode = true;
+		settings::deepwoken::spam_parry = false;
+		settings::deepwoken::farm_teleport = false;
+		settings::deepwoken::bring_mobs = false;
+
+		// Keep the visible timing knobs within a plausible human range even if
+		// an old config contains a machine-speed value.
+		if (settings::deepwoken::attack_interval_ms < 160)
+			settings::deepwoken::attack_interval_ms = 160;
+		if (settings::deepwoken::reaction_miss_percent < 8)
+			settings::deepwoken::reaction_miss_percent = 8;
+
+		settings::movement::noclip::enabled = false;
+		settings::movement::speedhack::enabled = false;
+		settings::movement::jumphack::enabled = false;
+		settings::movement::flyhack::enabled = false;
+		settings::movement::no_fall::enabled = false;
+		settings::movement::infinite_jump::enabled = false;
+		settings::movement::nojumpcooldown::enabled = false;
+		settings::movement::tickrate::enabled = false;
+		settings::movement::gravity::enabled = false;
+		settings::exploits::freezeplayer::enabled = false;
+	}
+
+	std::uint64_t g_next_no_fall = 0;
+	std::uint64_t g_next_infinite_jump = 0;
+
+	// Deepwoken movement helpers ported from the Project Rain movement tab.
+	// No Fall is a write, so it is disabled by Input-Only/Safe Mode. Infinite
+	// Jump is implemented as synthetic SPACE taps instead of writing
+	// Humanoid.Jump, which keeps it on the same input path as a real player.
+	void movement_tick()
+	{
+		const bool no_fall = settings::movement::no_fall::enabled
+			&& !settings::deepwoken::input_only;
 		const bool infinite_jump = settings::movement::infinite_jump::enabled;
 		if (!no_fall && !infinite_jump)
 			return;
 
-		const std::uint64_t hrp = local_hrp_address();
-		std::uint64_t humanoid = 0;
-		{
-			std::lock_guard<std::mutex> lock(cache::mtx);
-			humanoid = cache::cached_local_player.humanoid.address;
-		}
+		const std::uint64_t now = now_ms();
 
-		if (no_fall && hrp && !settings::movement::flyhack::enabled)
+		if (no_fall)
 		{
-			const std::uintptr_t primitive = memory->read<std::uintptr_t>(hrp + Offsets::BasePart::Primitive);
-			if (primitive)
+			const std::uint64_t hrp = local_hrp_address();
+			if (hrp && !settings::movement::flyhack::enabled && now >= g_next_no_fall)
 			{
-				math::vector3 velocity = memory->read<math::vector3>(
-					primitive + Offsets::Primitive::AssemblyLinearVelocity);
-
-				if (std::isfinite(velocity.y) && velocity.y < -55.0f)
+				const std::uintptr_t primitive = memory->read<std::uintptr_t>(hrp + Offsets::BasePart::Primitive);
+				if (primitive)
 				{
-					// Kill lethal fall speed but leave normal jumps alone.
-					velocity.y = -12.0f;
-					for (int i = 0; i < 3; ++i)
+					math::vector3 velocity = memory->read<math::vector3>(
+						primitive + Offsets::Primitive::AssemblyLinearVelocity);
+
+					if (std::isfinite(velocity.y) && velocity.y < -55.0f)
 					{
+						// Kill lethal fall speed but leave normal jumps alone.
+						// A single throttled write is much less noisy than the
+						// previous multi-write loop running at loop frequency.
+						velocity.y = -12.0f;
 						memory->write<math::vector3>(
 							primitive + Offsets::Primitive::AssemblyLinearVelocity,
 							velocity);
+						g_next_no_fall = now + static_cast<std::uint64_t>(
+							settings::deepwoken::legit_mode ? random_int(45, 80) : 25);
 					}
 				}
 			}
 		}
 
-		if (infinite_jump && humanoid && input_allowed()
-			&& (GetAsyncKeyState(VK_SPACE) & 0x8000) != 0)
+		if (infinite_jump && input_allowed()
+			&& (GetAsyncKeyState(VK_SPACE) & 0x8000) != 0
+			&& now >= g_next_infinite_jump)
 		{
-			// Humanoid.Jump is consumed by the state machine; re-writing it while
-			// SPACE is held lets the player jump again as soon as they touch down.
-			memory->write<bool>(humanoid + Offsets::Humanoid::Jump, true);
+			tap_vk(VK_SPACE, 18);
+			g_next_infinite_jump = now + static_cast<std::uint64_t>(
+				settings::deepwoken::legit_mode ? random_int(280, 460) : 180);
 		}
 	}
 
@@ -449,6 +501,25 @@ namespace
 		return true;
 	}
 
+	bool facing_target(const math::vector3& local, const math::vector3& target, float min_dot = 0.05f)
+	{
+		math::vector3 forward{};
+		if (!camera_forward(forward))
+			return true;
+
+		math::vector3 direction{
+			target.x - local.x,
+			0.f,
+			target.z - local.z
+		};
+		const float length = direction.length();
+		if (length < 0.001f)
+			return true;
+
+		const float dot = (direction.x * forward.x + direction.z * forward.z) / length;
+		return dot >= min_dot;
+	}
+
 	// -----------------------------------------------------------------
 	// state
 	// -----------------------------------------------------------------
@@ -468,6 +539,8 @@ namespace
 	std::uint64_t g_last_parry = 0;
 	std::uint64_t g_last_dodge = 0;
 	std::uint64_t g_last_attack = 0;
+	std::uint64_t g_next_m1_release = 0;
+	std::uint64_t g_m1_release_until = 0;
 	std::uint64_t g_last_farm_tp = 0;
 	std::uint64_t g_last_bring = 0;
 	std::uint64_t g_next_loot_try = 0;
@@ -542,8 +615,17 @@ namespace
 				return;
 		}
 
+		// Deliberate human error. Perfect cue coverage is the strongest
+		// behavioral fingerprint of an automation client.
+		const int miss_percent = settings::deepwoken::legit_mode
+			? std::clamp(settings::deepwoken::reaction_miss_percent, 0, 40)
+			: 0;
+		if (miss_percent > 0 && random_int(0, 99) < miss_percent)
+			return;
+
 		const int jitter = settings::deepwoken::legit_mode
-			? random_int(0, (std::max)(1, settings::deepwoken::parry_jitter_ms))
+			? random_int(-(std::max)(1, settings::deepwoken::parry_jitter_ms),
+				(std::max)(1, settings::deepwoken::parry_jitter_ms))
 			: 0;
 
 		if (lower_name.find("tendril") != std::string::npos)
@@ -551,7 +633,7 @@ namespace
 			if (settings::deepwoken::auto_dodge)
 			{
 				// The reference script waits ~0.585 s for HitTendril before dodging.
-				const int delay = settings::deepwoken::legit_mode ? (490 + jitter) : 585;
+				const int delay = settings::deepwoken::legit_mode ? (560 + jitter) : 585;
 				queue_action(VK_SPACE, delay);
 			}
 			return;
@@ -562,7 +644,7 @@ namespace
 			if (settings::deepwoken::auto_parry)
 			{
 				// ... and ~0.6 s for the chaser SpikeStabEff before parrying.
-				const int delay = settings::deepwoken::legit_mode ? (505 + jitter) : 600;
+				const int delay = settings::deepwoken::legit_mode ? (575 + jitter) : 600;
 				queue_action('F', delay);
 			}
 			return;
@@ -793,20 +875,35 @@ namespace
 			float attack_distance = -1.f;
 			deepwoken::entity_t* attack_target = nearest_mob(s, settings::deepwoken::attack_range, attack_distance);
 
-			if (attack_target && attack_distance >= 0.f)
+			const bool attack_facing = attack_target && s.local_valid
+				? facing_target(s.local_position, attack_target->position)
+				: true;
+			const bool pause_attack = settings::deepwoken::legit_mode
+				&& random_int(0, 99) < 4;
+
+			if (attack_target && attack_distance >= 0.f && attack_facing && !pause_attack)
 			{
 				if (settings::deepwoken::m1_hold)
 				{
-					// Deepwoken M1-hold: keep the left button down while a target
-					// is in range. Released below when the target disappears.
-					mouse_left_down();
+					// M1-hold with short, randomized releases. Endless perfectly
+					// continuous M1 is both unnatural and easy to spot.
+					if (now >= g_next_m1_release)
+					{
+						g_m1_release_until = now + static_cast<std::uint64_t>(random_int(60, 180));
+						g_next_m1_release = now + static_cast<std::uint64_t>(random_int(2500, 6000));
+					}
+
+					if (now < g_m1_release_until)
+						mouse_left_up();
+					else
+						mouse_left_down();
 				}
 				else
 				{
 					mouse_left_up();
 
 					const int interval = settings::deepwoken::legit_mode
-						? settings::deepwoken::attack_interval_ms + random_int(-20, 35)
+						? settings::deepwoken::attack_interval_ms + random_int(-25, 55)
 						: settings::deepwoken::attack_interval_ms;
 
 					if (now - g_last_attack >= static_cast<std::uint64_t>((std::max)(60, interval)))
@@ -1302,8 +1399,6 @@ namespace deepwoken
 
 	void run()
 	{
-		std::srand(static_cast<unsigned int>(now_ms()) ^ static_cast<unsigned int>(GetCurrentProcessId()));
-
 		snapshot_t working{};
 		std::uint64_t next_scan = 0;
 		g_last_window_lookup = 0;
@@ -1317,6 +1412,7 @@ namespace deepwoken
 				continue;
 			}
 
+			enforce_safe_mode();
 			movement_tick();
 
 			const std::uint64_t now = now_ms();
@@ -1333,7 +1429,7 @@ namespace deepwoken
 					automation_tick(working);
 				}
 
-				next_scan = now + 100;
+				next_scan = now + random_int(85, 125);
 			}
 
 			sleep_ms(8);
@@ -1403,7 +1499,9 @@ namespace deepwoken
 				{
 					ImAdd::SliderInt("Parry Delay", &settings::deepwoken::parry_delay_ms, 0, 800, "%d ms");
 					ImAdd::SliderInt("Timing Jitter", &settings::deepwoken::parry_jitter_ms, 0, 250, "%d ms");
+					ImGui::BeginDisabled(settings::deepwoken::safe_mode);
 					ImAdd::CheckBox("Spam Fallback", &settings::deepwoken::spam_parry);
+					ImGui::EndDisabled();
 					if (settings::deepwoken::spam_parry)
 						ImAdd::SliderInt("Spam Interval", &settings::deepwoken::spam_interval_ms, 120, 900, "%d ms");
 				}
@@ -1427,7 +1525,8 @@ namespace deepwoken
 				}
 				ImAdd::SliderFloat("Combat Range", &settings::deepwoken::combat_range, 5.f, 150.f, "%.0f");
 				ImAdd::SliderFloat("Attack Range", &settings::deepwoken::attack_range, 3.f, 40.f, "%.0f");
-				ImAdd::SliderInt("Attack Interval", &settings::deepwoken::attack_interval_ms, 40, 800, "%d ms");
+				ImAdd::SliderInt("Attack Interval", &settings::deepwoken::attack_interval_ms,
+					settings::deepwoken::safe_mode ? 160 : 40, 800, "%d ms");
 				ImAdd::CheckBox("Require Game Focus", &settings::deepwoken::require_foreground);
 
 				ImGui::Spacing();
@@ -1443,7 +1542,9 @@ namespace deepwoken
 				ImAdd::CheckBox("Auto Farm", &settings::deepwoken::auto_farm);
 				if (settings::deepwoken::auto_farm)
 				{
+					ImGui::BeginDisabled(settings::deepwoken::safe_mode);
 					ImAdd::CheckBox("Teleport Farm", &settings::deepwoken::farm_teleport);
+					ImGui::EndDisabled();
 					ImAdd::SliderFloat("Farm Range", &settings::deepwoken::farm_range, 10.f, 500.f, "%.0f");
 					ImAdd::SliderFloat("Farm Offset", &settings::deepwoken::farm_offset, 2.f, 20.f, "%.1f");
 					ImAdd::SliderInt("Farm Interval", &settings::deepwoken::farm_interval_ms, 60, 800, "%d ms");
@@ -1465,7 +1566,9 @@ namespace deepwoken
 				}
 
 				ImAdd::CheckBox("Auto Campfire", &settings::deepwoken::auto_campfire);
+				ImGui::BeginDisabled(settings::deepwoken::safe_mode);
 				ImAdd::CheckBox("Bring Mobs (experimental)", &settings::deepwoken::bring_mobs);
+				ImGui::EndDisabled();
 				if (settings::deepwoken::bring_mobs)
 				{
 					ImAdd::SliderFloat("Bring Range", &settings::deepwoken::bring_range, 10.f, 300.f, "%.0f");
@@ -1557,12 +1660,33 @@ namespace deepwoken
 				ImGui::TextDisabled("Anti-cheat posture");
 				ImGui::Separator();
 
-				ImAdd::CheckBox("Input-Only Mode", &settings::deepwoken::input_only);
-				ImGui::TextWrapped("Blocks every memory write from the Deepwoken module (teleports, mob pulling, position tweaks). Only synthetic keyboard/mouse input remains - indistinguishable from a human at the server boundary.");
+				ImAdd::CheckBox("Server-Safe Mode (recommended)", &settings::deepwoken::safe_mode);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Forces Input-Only, humanized timing and no spam parry. Disables teleport farming, mob pulling, no-fall, infinite jump, noclip, speed, fly, jump power, tickrate, gravity and freeze-player while Deepwoken is active.");
+
+				if (settings::deepwoken::safe_mode)
+					ImGui::TextColored(ImVec4(0.42f, 0.92f, 0.58f, 1.f), "ACTIVE - all replicated movement writes are forced off");
+				else
+					ImGui::TextColored(ImVec4(1.f, 0.42f, 0.38f, 1.f), "DISABLED - only use this on accounts you are willing to lose");
 
 				ImGui::Spacing();
+				ImGui::BeginDisabled(settings::deepwoken::safe_mode);
+				ImAdd::CheckBox("Input-Only Mode", &settings::deepwoken::input_only);
+				ImGui::EndDisabled();
+				ImGui::TextWrapped("Blocks every memory write from the Deepwoken module (teleports, mob pulling, position tweaks). Only synthetic keyboard/mouse input remains at the server boundary.");
+
+				ImGui::Spacing();
+				ImGui::BeginDisabled(settings::deepwoken::safe_mode);
 				ImAdd::CheckBox("Humanized Timing", &settings::deepwoken::legit_mode);
-				ImGui::TextWrapped("Adds randomized delay and interval jitter to parry, dodge, attack and farm actions.");
+				ImGui::EndDisabled();
+				ImGui::TextWrapped("Randomized delay, interval jitter and deliberate reaction misses. Safe Mode keeps this enabled.");
+
+				if (settings::deepwoken::legit_mode)
+				{
+					ImAdd::SliderInt("Reaction Miss Chance", &settings::deepwoken::reaction_miss_percent,
+						settings::deepwoken::safe_mode ? 8 : 0, 40, "%d%%");
+					ImGui::TextDisabled("Skipped cues make parry/dodge coverage look human rather than perfect.");
+				}
 
 				ImGui::Spacing();
 				ImAdd::CheckBox("Panic on Low Health", &settings::deepwoken::panic_low_health);
@@ -1574,7 +1698,7 @@ namespace deepwoken
 				ImGui::TextDisabled("Why this is externally safe");
 				ImGui::TextWrapped("NIGHTFALL never injects a DLL, never creates a remote thread, never executes Lua and never calls Roblox remotes. Process reads use direct syscalls and minimal handle rights. Deepwoken's server-side validation therefore sees ordinary input, not a script executor.");
 				ImGui::Spacing();
-				ImGui::TextWrapped("Anything that modifies replicated positions can still be flagged by server heuristics. Keep Input-Only Mode enabled on accounts you care about.");
+				ImGui::TextWrapped("This does not make writes invisible. Teleports, noclip, fly and spamming inputs are server-visible and are the first things a behavioral check will catch. No external client can guarantee immunity from reports, manual review or a kernel anti-cheat.");
 			}
 		}
 		ImAdd::EndChild();

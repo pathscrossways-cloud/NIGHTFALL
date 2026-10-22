@@ -360,12 +360,12 @@ namespace settings
 		inline int  dodge_delay_ms{ 70 };
 		inline float combat_range{ 40.0f };
 		inline float attack_range{ 14.0f };
-		inline int  attack_interval_ms{ 120 };
+		inline int  attack_interval_ms{ 180 };
 		inline bool require_foreground{ true };
 
 		// farming
 		inline bool auto_farm{ false };
-		inline bool farm_teleport{ true };
+		inline bool farm_teleport{ false };
 		inline float farm_range{ 140.0f };
 		inline float farm_offset{ 5.0f };
 		inline int  farm_interval_ms{ 160 };
@@ -391,8 +391,10 @@ namespace settings
 		inline float campfire_color[4]{ 1.00f, 0.55f, 0.18f, 1.00f };
 
 		// stealth / anti-cheat posture
-		inline bool input_only{ false };        // never write memory from DW automation (teleport disabled)
+		inline bool safe_mode{ true };          // force input-only and disable server-visible writes
+		inline bool input_only{ true };         // never write memory from DW automation (teleport disabled)
 		inline bool legit_mode{ true };         // humanised delays, no instant multi-actions
+		inline int  reaction_miss_percent{ 12 }; // deliberately miss some cues like a human
 		inline bool panic_low_health{ false };  // release automation when local HP drops
 		inline float panic_health{ 25.0f };
 	}

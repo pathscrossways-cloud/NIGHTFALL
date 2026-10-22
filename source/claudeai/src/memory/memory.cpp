@@ -74,8 +74,10 @@ bool memory_t::attach_to_process(const std::string& process_name)
     std::uint32_t pID = find_process_id(process_name);
     if (pID == 0) return false;
 
-    // Least privilege: only the rights actually used by the cheat (read/write/query).
-    const DWORD access = PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION;
+    // Least privilege: only the rights actually used by the cheat. There is no
+    // VirtualAllocEx/VirtualProtectEx path, so PROCESS_VM_OPERATION is not needed.
+    // PROCESS_QUERY_LIMITED_INFORMATION is enough for GetProcessId.
+    const DWORD access = PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_LIMITED_INFORMATION;
     HANDLE process = OpenProcess(access, false, pID);
     if (!process || process == INVALID_HANDLE_VALUE)
     {

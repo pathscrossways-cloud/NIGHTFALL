@@ -435,8 +435,10 @@ namespace config
 		write_color(ss, "campfire_color", settings::deepwoken::campfire_color);
 		ss << "    },\n";
 		ss << "    \"stealth\": {\n";
+		write_bool(ss, "safe_mode", settings::deepwoken::safe_mode);
 		write_bool(ss, "input_only", settings::deepwoken::input_only);
 		write_bool(ss, "legit_mode", settings::deepwoken::legit_mode);
+		write_int(ss, "reaction_miss_percent", settings::deepwoken::reaction_miss_percent);
 		write_bool(ss, "panic_low_health", settings::deepwoken::panic_low_health);
 		write_float(ss, "panic_health", settings::deepwoken::panic_health);
 		ss << "    }\n";
@@ -575,10 +577,10 @@ namespace config
 		settings::deepwoken::dodge_delay_ms = 70;
 		settings::deepwoken::combat_range = 40.f;
 		settings::deepwoken::attack_range = 14.f;
-		settings::deepwoken::attack_interval_ms = 120;
+		settings::deepwoken::attack_interval_ms = 180;
 		settings::deepwoken::require_foreground = true;
 		settings::deepwoken::auto_farm = false;
-		settings::deepwoken::farm_teleport = true;
+		settings::deepwoken::farm_teleport = false;
 		settings::deepwoken::farm_range = 140.f;
 		settings::deepwoken::farm_offset = 5.f;
 		settings::deepwoken::farm_interval_ms = 160;
@@ -600,8 +602,10 @@ namespace config
 		settings::deepwoken::mob_color[0] = 1.00f; settings::deepwoken::mob_color[1] = 0.32f; settings::deepwoken::mob_color[2] = 0.36f; settings::deepwoken::mob_color[3] = 1.00f;
 		settings::deepwoken::chest_color[0] = 1.00f; settings::deepwoken::chest_color[1] = 0.82f; settings::deepwoken::chest_color[2] = 0.25f; settings::deepwoken::chest_color[3] = 1.00f;
 		settings::deepwoken::campfire_color[0] = 1.00f; settings::deepwoken::campfire_color[1] = 0.55f; settings::deepwoken::campfire_color[2] = 0.18f; settings::deepwoken::campfire_color[3] = 1.00f;
-		settings::deepwoken::input_only = false;
+		settings::deepwoken::safe_mode = true;
+		settings::deepwoken::input_only = true;
 		settings::deepwoken::legit_mode = true;
+		settings::deepwoken::reaction_miss_percent = 12;
 		settings::deepwoken::panic_low_health = false;
 		settings::deepwoken::panic_health = 25.f;
 
@@ -842,7 +846,7 @@ namespace config
 			settings::deepwoken::auto_parry = read_bool(dw_combat_section, "auto_parry", settings::deepwoken::auto_parry);
 			settings::deepwoken::auto_dodge = read_bool(dw_combat_section, "auto_dodge", settings::deepwoken::auto_dodge);
 			settings::deepwoken::auto_attack = read_bool(dw_combat_section, "auto_attack", settings::deepwoken::auto_attack);
-		settings::deepwoken::m1_hold = read_bool(dw_combat_section, "m1_hold", settings::deepwoken::m1_hold);
+			settings::deepwoken::m1_hold = read_bool(dw_combat_section, "m1_hold", settings::deepwoken::m1_hold);
 			settings::deepwoken::cue_reactions = read_bool(dw_combat_section, "cue_reactions", settings::deepwoken::cue_reactions);
 			settings::deepwoken::spam_parry = read_bool(dw_combat_section, "spam_parry", settings::deepwoken::spam_parry);
 			settings::deepwoken::parry_delay_ms = read_int(dw_combat_section, "parry_delay_ms", settings::deepwoken::parry_delay_ms);
@@ -887,10 +891,29 @@ namespace config
 
 		if (!dw_stealth_section.empty())
 		{
+			settings::deepwoken::safe_mode = read_bool(dw_stealth_section, "safe_mode", settings::deepwoken::safe_mode);
 			settings::deepwoken::input_only = read_bool(dw_stealth_section, "input_only", settings::deepwoken::input_only);
 			settings::deepwoken::legit_mode = read_bool(dw_stealth_section, "legit_mode", settings::deepwoken::legit_mode);
+			settings::deepwoken::reaction_miss_percent = read_int(dw_stealth_section, "reaction_miss_percent", settings::deepwoken::reaction_miss_percent);
 			settings::deepwoken::panic_low_health = read_bool(dw_stealth_section, "panic_low_health", settings::deepwoken::panic_low_health);
 			settings::deepwoken::panic_health = read_float(dw_stealth_section, "panic_health", settings::deepwoken::panic_health);
+		}
+
+		// One-time safety migration for configs written before Server-Safe Mode
+		// existed. Without this, an old `farm_teleport: true` would come back the
+		// moment a user disabled Safe Mode later in the session.
+		if (dw_stealth_section.find("\"safe_mode\"") == std::string::npos)
+		{
+			settings::deepwoken::safe_mode = true;
+			settings::deepwoken::input_only = true;
+			settings::deepwoken::legit_mode = true;
+			settings::deepwoken::farm_teleport = false;
+			settings::deepwoken::bring_mobs = false;
+			settings::deepwoken::spam_parry = false;
+			if (settings::deepwoken::attack_interval_ms < 160)
+				settings::deepwoken::attack_interval_ms = 160;
+			if (settings::deepwoken::reaction_miss_percent < 8)
+				settings::deepwoken::reaction_miss_percent = 8;
 		}
 
 		return true;

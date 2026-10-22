@@ -979,9 +979,19 @@ void Menu::DrawMenu()
                 }
                 else if (logical_tab == 3)
                 {
+                    const bool dw_safe = game::is_deepwoken && settings::deepwoken::safe_mode;
+
                     ImGui::BeginGroup();
                     if (ImAdd::BeginChild("Movement", ImVec2(group_width, ImGui::GetContentRegionAvail().y)))
                     {
+                        if (dw_safe)
+                        {
+                            ImGui::TextColored(ImVec4(0.42f, 0.92f, 0.58f, 1.f), "Deepwoken Server-Safe Mode");
+                            ImGui::TextWrapped("Replicated movement writes are disabled while this mode is active. Disable it in Deepwoken > Stealth if you accept the risk.");
+                            ImGui::Separator();
+                        }
+
+                        ImGui::BeginDisabled(dw_safe);
                         ImAdd::CheckBox("Speed", &settings::movement::speedhack::enabled);
                         ImGui::SameLine();
                         static ImGuiKey speedhack_key = ImGuiKey_None;
@@ -1015,7 +1025,7 @@ void Menu::DrawMenu()
                             ImGui::SetTooltip("Deepwoken: clamps downward velocity so long falls do not build lethal impact speed.");
                         ImAdd::CheckBox("Infinite Jump##deepwoken", &settings::movement::infinite_jump::enabled);
                         if (ImGui::IsItemHovered())
-                            ImGui::SetTooltip("Deepwoken: hold SPACE to keep jumping, including while airborne.");
+                            ImGui::SetTooltip("Deepwoken: repeats synthetic SPACE taps while SPACE is held. Input-only, but still very visible to server-side behavioral checks.");
 
                         ImAdd::CheckBox("Tickrate", &settings::movement::tickrate::enabled);
                         ImAdd::CheckBox("Gravity", &settings::movement::gravity::enabled);
@@ -1029,6 +1039,8 @@ void Menu::DrawMenu()
                         {
                             settings::exploits::freezeplayer::keybind = keybind::imgui_key_to_vk(freeze_key);
                         }
+
+                        ImGui::EndDisabled();
 
                         ImAdd::CheckBox("Anti AFK", &settings::exploits::antiafk::enabled);
 
@@ -1071,16 +1083,23 @@ void Menu::DrawMenu()
                             ImAdd::SliderFloat("Tickrate", &settings::movement::tickrate::value, 0.0f, 1000.0f, "%.1f");
                         }
 
+                        if (dw_safe)
+                        {
+                            ImGui::Spacing();
+                            ImGui::TextColored(ImVec4(0.42f, 0.92f, 0.58f, 1.f), "Safe Mode is active.");
+                            ImGui::TextWrapped("Speed, jump power, fly, noclip, no-fall, infinite jump, tickrate, gravity, no-jump-cooldown and freeze-player are forced off in Deepwoken. This is the lowest-risk configuration.");
+                        }
+
                         if (settings::movement::no_fall::enabled)
                         {
                             ImGui::Spacing();
-                            ImGui::TextWrapped("No Fall writes the local HumanoidRootPart velocity only while falling. It is applied by the Deepwoken module and stops when you leave the game.");
+                            ImGui::TextWrapped("No Fall writes the local HumanoidRootPart velocity only while falling. It is a replicated write and is off in Input-Only/Safe Mode.");
                         }
 
                         if (settings::movement::infinite_jump::enabled)
                         {
                             ImGui::Spacing();
-                            ImGui::TextWrapped("Infinite Jump writes Humanoid.Jump while SPACE is held and the overlay is not focused.");
+                            ImGui::TextWrapped("Infinite Jump repeats synthetic SPACE taps while SPACE is held. It does not write Humanoid.Jump, but repeated airborne jumps are still detectable.");
                         }
 
                         ImAdd::EndChild();
