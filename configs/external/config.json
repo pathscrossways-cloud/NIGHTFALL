@@ -4,7 +4,7 @@
     "cheat_name": "NIGHTFALL",
     "hide_console": true,
     "offsets_auto_update": true,
-    "offsets_provider_url": "https://offsets.imtheo.lol/offsets.json",
+    "offsets_provider_url": "",
     "splash_enabled": true,
     "splash_folder": "splash"
 }

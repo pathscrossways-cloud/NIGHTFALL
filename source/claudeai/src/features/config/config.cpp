@@ -970,7 +970,7 @@ void external_config::ensure()
 		j["autoload_config"] = "";
 		j["hide_console"] = true;
 		j["offsets_auto_update"] = true;
-		j["offsets_provider_url"] = "https://offsets.imtheo.lol/offsets.json";
+		j["offsets_provider_url"] = "";
 		j["splash_enabled"] = true;
 		j["splash_folder"] = "splash";
 

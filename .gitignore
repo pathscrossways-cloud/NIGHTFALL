@@ -1,21 +1,24 @@
-# Visual Studio / MSBuild artifacts
-.vs/
-build/
-[Bb]in/
-[Oo]bj/
-*.user
-*.suo
-*.VC.db
-*.VC.VC.opendb
+# Build output
+source/build/
+source/x64/
+source/Debug/
+source/Release/
+source/.vs/
+*.exe
 *.pdb
+*.ilk
 *.obj
-*.tlog
+*.ipdb
+*.iobj
+*.exp
 *.log
+*.tlog
+*.lastbuildstate
+*.idb
 
-# Local release archives
-*.zip
-
-# OS junk
-Thumbs.db
-desktop.ini
-.DS_Store
+# Update / runtime artifacts
+*.new
+_nightfall_update.bat
+offsets.json.new
+offsets.json.bak
+configs/game/

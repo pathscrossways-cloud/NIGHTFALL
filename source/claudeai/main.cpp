@@ -1,11 +1,46 @@
 #include "include.hxx"
 #include <Offsets/OffsetLoader.hpp>
 #include <Offsets/OffsetUpdater.hpp>
+#include <Offsets/SelfUpdate.hpp>
 #include <features/config/config.h>
+#include <cstring>
+#include <filesystem>
 
 int main(int argc, char** argv)
 {
+    // Resolve configs/offsets relative to the exe, not the launch directory.
+    {
+        char exe_path[MAX_PATH]{};
+        const DWORD length = GetModuleFileNameA(nullptr, exe_path, MAX_PATH);
+        if (length > 0 && length < MAX_PATH)
+        {
+            std::error_code ec;
+            std::filesystem::current_path(std::filesystem::path(exe_path).parent_path(), ec);
+        }
+    }
+
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    // Self-update: pull a newer build from the repository if one exists and
+    // relaunch into it. Skipped with --no-update / --skip-update.
+    {
+        bool skip_update = false, check_only = false;
+        for (int i = 1; i < argc; ++i)
+        {
+            if (!std::strcmp(argv[i], "--no-update") || !std::strcmp(argv[i], "--skip-update"))
+                skip_update = true;
+            if (!std::strcmp(argv[i], "--check-update"))
+                check_only = true;
+        }
+
+        if (self_update::Run(skip_update, check_only))
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            return 0;
+        }
+        if (check_only)
+            return 0;
+    }
 
     // Load external config (rebranding) first
     external_config::load();

@@ -12,13 +12,13 @@
 #include <algorithm>
 #include "../../ext/json/json.hpp"
 #include "OffsetLoader.hpp"
+#include "UpdateConfig.hpp"
 #include "../features/config/config.h"
 
 namespace OffsetUpdater {
 
     inline constexpr const char* kDefaultProviderUrl = "https://offsets.imtheo.lol/offsets.json";
     inline constexpr size_t kMaxResponseBytes = 2 * 1024 * 1024;
-
     struct Result {
         bool ok = false;
         bool downloaded = false;
@@ -414,7 +414,7 @@ namespace OffsetUpdater {
 
     inline std::string ProviderUrl() {
         return external_config::offsets_provider_url.empty()
-            ? std::string(kDefaultProviderUrl)
+            ? update_config::OffsetsLatestUrl()
             : external_config::offsets_provider_url;
     }
 
