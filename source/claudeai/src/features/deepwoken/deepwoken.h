@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -27,6 +28,8 @@ namespace deepwoken
 
 	struct entity_t final
 	{
+		static constexpr int k_bone_count = 12;
+
 		rbx::instance_t instance{};
 		std::string name{};
 		math::vector3 position{};
@@ -36,6 +39,10 @@ namespace deepwoken
 		float max_health{ 0.f };
 		bool has_humanoid{ false };
 		bool knocked{ false };
+
+		// Joint positions for skeleton ESP, filled only while esp_skeleton is on.
+		std::array<math::vector3, k_bone_count> bones{};
+		std::array<bool, k_bone_count> bone_valid{};
 	};
 
 	struct snapshot_t final

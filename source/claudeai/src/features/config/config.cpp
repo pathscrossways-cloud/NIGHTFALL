@@ -408,6 +408,21 @@ namespace config
 		write_float(ss, "attack_range", settings::deepwoken::attack_range);
 		write_int(ss, "attack_interval_ms", settings::deepwoken::attack_interval_ms);
 		write_bool(ss, "require_foreground", settings::deepwoken::require_foreground);
+		write_bool(ss, "aim_assist", settings::deepwoken::aim_assist);
+		write_float(ss, "aim_fov", settings::deepwoken::aim_fov);
+		write_float(ss, "aim_smooth", settings::deepwoken::aim_smooth);
+		write_bool(ss, "aim_target_players", settings::deepwoken::aim_target_players);
+		write_bool(ss, "aim_target_mobs", settings::deepwoken::aim_target_mobs);
+		write_bool(ss, "aim_ignore_whitelist", settings::deepwoken::aim_ignore_whitelist);
+		write_bool(ss, "aim_require_attack", settings::deepwoken::aim_require_attack);
+		write_bool(ss, "aim_show_fov", settings::deepwoken::aim_show_fov);
+		write_color(ss, "aim_color", settings::deepwoken::aim_color);
+		write_bool(ss, "break_guard", settings::deepwoken::break_guard);
+		write_int(ss, "break_guard_percent", settings::deepwoken::break_guard_percent);
+		write_bool(ss, "auto_vent", settings::deepwoken::auto_vent);
+		write_int(ss, "vent_key", settings::deepwoken::vent_key);
+		write_int(ss, "vent_cooldown_ms", settings::deepwoken::vent_cooldown_ms);
+		write_bool(ss, "roll_behind", settings::deepwoken::roll_behind);
 		ss << "    },\n";
 		ss << "    \"farm\": {\n";
 		write_bool(ss, "auto_farm", settings::deepwoken::auto_farm);
@@ -430,10 +445,18 @@ namespace config
 		write_bool(ss, "esp_names", settings::deepwoken::esp_names);
 		write_bool(ss, "esp_distance", settings::deepwoken::esp_distance);
 		write_bool(ss, "esp_health", settings::deepwoken::esp_health);
+		write_bool(ss, "esp_skeleton", settings::deepwoken::esp_skeleton);
+		write_bool(ss, "esp_tracers", settings::deepwoken::esp_tracers);
 		write_float(ss, "esp_max_distance", settings::deepwoken::esp_max_distance);
 		write_color(ss, "mob_color", settings::deepwoken::mob_color);
 		write_color(ss, "chest_color", settings::deepwoken::chest_color);
 		write_color(ss, "campfire_color", settings::deepwoken::campfire_color);
+		write_color(ss, "tracer_color", settings::deepwoken::tracer_color);
+		write_bool(ss, "fullbright", settings::deepwoken::fullbright);
+		write_float(ss, "fullbright_brightness", settings::deepwoken::fullbright_brightness);
+		write_float(ss, "fullbright_ambient", settings::deepwoken::fullbright_ambient);
+		write_bool(ss, "fov_override", settings::deepwoken::fov_override);
+		write_float(ss, "fov_value", settings::deepwoken::fov_value);
 		ss << "    },\n";
 		ss << "    \"stealth\": {\n";
 		write_bool(ss, "safe_mode", settings::deepwoken::safe_mode);
@@ -581,6 +604,21 @@ namespace config
 		settings::deepwoken::attack_range = 14.f;
 		settings::deepwoken::attack_interval_ms = 180;
 		settings::deepwoken::require_foreground = true;
+		settings::deepwoken::aim_assist = false;
+		settings::deepwoken::aim_fov = 140.f;
+		settings::deepwoken::aim_smooth = 5.f;
+		settings::deepwoken::aim_target_players = true;
+		settings::deepwoken::aim_target_mobs = true;
+		settings::deepwoken::aim_ignore_whitelist = true;
+		settings::deepwoken::aim_require_attack = true;
+		settings::deepwoken::aim_show_fov = true;
+		settings::deepwoken::aim_color[0] = 0.70f; settings::deepwoken::aim_color[1] = 0.45f; settings::deepwoken::aim_color[2] = 1.00f; settings::deepwoken::aim_color[3] = 1.00f;
+		settings::deepwoken::break_guard = true;
+		settings::deepwoken::break_guard_percent = 60;
+		settings::deepwoken::auto_vent = false;
+		settings::deepwoken::vent_key = 'G';
+		settings::deepwoken::vent_cooldown_ms = 8000;
+		settings::deepwoken::roll_behind = false;
 		settings::deepwoken::auto_farm = false;
 		settings::deepwoken::farm_teleport = false;
 		settings::deepwoken::farm_range = 140.f;
@@ -600,10 +638,17 @@ namespace config
 		settings::deepwoken::esp_distance = true;
 		settings::deepwoken::esp_health = true;
 		settings::deepwoken::esp_skeleton = false;
+		settings::deepwoken::esp_tracers = false;
 		settings::deepwoken::esp_max_distance = 600.f;
 		settings::deepwoken::mob_color[0] = 1.00f; settings::deepwoken::mob_color[1] = 0.32f; settings::deepwoken::mob_color[2] = 0.36f; settings::deepwoken::mob_color[3] = 1.00f;
 		settings::deepwoken::chest_color[0] = 1.00f; settings::deepwoken::chest_color[1] = 0.82f; settings::deepwoken::chest_color[2] = 0.25f; settings::deepwoken::chest_color[3] = 1.00f;
 		settings::deepwoken::campfire_color[0] = 1.00f; settings::deepwoken::campfire_color[1] = 0.55f; settings::deepwoken::campfire_color[2] = 0.18f; settings::deepwoken::campfire_color[3] = 1.00f;
+		settings::deepwoken::tracer_color[0] = 0.70f; settings::deepwoken::tracer_color[1] = 0.45f; settings::deepwoken::tracer_color[2] = 1.00f; settings::deepwoken::tracer_color[3] = 1.00f;
+		settings::deepwoken::fullbright = false;
+		settings::deepwoken::fullbright_brightness = 3.f;
+		settings::deepwoken::fullbright_ambient = 0.55f;
+		settings::deepwoken::fov_override = false;
+		settings::deepwoken::fov_value = 70.f;
 		settings::deepwoken::safe_mode = true;
 		settings::deepwoken::input_only = true;
 		settings::deepwoken::legit_mode = true;
@@ -860,6 +905,21 @@ namespace config
 			settings::deepwoken::attack_range = read_float(dw_combat_section, "attack_range", settings::deepwoken::attack_range);
 			settings::deepwoken::attack_interval_ms = read_int(dw_combat_section, "attack_interval_ms", settings::deepwoken::attack_interval_ms);
 			settings::deepwoken::require_foreground = read_bool(dw_combat_section, "require_foreground", settings::deepwoken::require_foreground);
+			settings::deepwoken::aim_assist = read_bool(dw_combat_section, "aim_assist", settings::deepwoken::aim_assist);
+			settings::deepwoken::aim_fov = read_float(dw_combat_section, "aim_fov", settings::deepwoken::aim_fov);
+			settings::deepwoken::aim_smooth = read_float(dw_combat_section, "aim_smooth", settings::deepwoken::aim_smooth);
+			settings::deepwoken::aim_target_players = read_bool(dw_combat_section, "aim_target_players", settings::deepwoken::aim_target_players);
+			settings::deepwoken::aim_target_mobs = read_bool(dw_combat_section, "aim_target_mobs", settings::deepwoken::aim_target_mobs);
+			settings::deepwoken::aim_ignore_whitelist = read_bool(dw_combat_section, "aim_ignore_whitelist", settings::deepwoken::aim_ignore_whitelist);
+			settings::deepwoken::aim_require_attack = read_bool(dw_combat_section, "aim_require_attack", settings::deepwoken::aim_require_attack);
+			settings::deepwoken::aim_show_fov = read_bool(dw_combat_section, "aim_show_fov", settings::deepwoken::aim_show_fov);
+			read_color(dw_combat_section, "aim_color", settings::deepwoken::aim_color);
+			settings::deepwoken::break_guard = read_bool(dw_combat_section, "break_guard", settings::deepwoken::break_guard);
+			settings::deepwoken::break_guard_percent = read_int(dw_combat_section, "break_guard_percent", settings::deepwoken::break_guard_percent);
+			settings::deepwoken::auto_vent = read_bool(dw_combat_section, "auto_vent", settings::deepwoken::auto_vent);
+			settings::deepwoken::vent_key = read_int(dw_combat_section, "vent_key", settings::deepwoken::vent_key);
+			settings::deepwoken::vent_cooldown_ms = read_int(dw_combat_section, "vent_cooldown_ms", settings::deepwoken::vent_cooldown_ms);
+			settings::deepwoken::roll_behind = read_bool(dw_combat_section, "roll_behind", settings::deepwoken::roll_behind);
 		}
 
 		if (!dw_farm_section.empty())
@@ -886,10 +946,18 @@ namespace config
 			settings::deepwoken::esp_names = read_bool(dw_visuals_section, "esp_names", settings::deepwoken::esp_names);
 			settings::deepwoken::esp_distance = read_bool(dw_visuals_section, "esp_distance", settings::deepwoken::esp_distance);
 			settings::deepwoken::esp_health = read_bool(dw_visuals_section, "esp_health", settings::deepwoken::esp_health);
+			settings::deepwoken::esp_skeleton = read_bool(dw_visuals_section, "esp_skeleton", settings::deepwoken::esp_skeleton);
+			settings::deepwoken::esp_tracers = read_bool(dw_visuals_section, "esp_tracers", settings::deepwoken::esp_tracers);
 			settings::deepwoken::esp_max_distance = read_float(dw_visuals_section, "esp_max_distance", settings::deepwoken::esp_max_distance);
 			read_color(dw_visuals_section, "mob_color", settings::deepwoken::mob_color);
 			read_color(dw_visuals_section, "chest_color", settings::deepwoken::chest_color);
 			read_color(dw_visuals_section, "campfire_color", settings::deepwoken::campfire_color);
+			read_color(dw_visuals_section, "tracer_color", settings::deepwoken::tracer_color);
+			settings::deepwoken::fullbright = read_bool(dw_visuals_section, "fullbright", settings::deepwoken::fullbright);
+			settings::deepwoken::fullbright_brightness = read_float(dw_visuals_section, "fullbright_brightness", settings::deepwoken::fullbright_brightness);
+			settings::deepwoken::fullbright_ambient = read_float(dw_visuals_section, "fullbright_ambient", settings::deepwoken::fullbright_ambient);
+			settings::deepwoken::fov_override = read_bool(dw_visuals_section, "fov_override", settings::deepwoken::fov_override);
+			settings::deepwoken::fov_value = read_float(dw_visuals_section, "fov_value", settings::deepwoken::fov_value);
 		}
 
 		if (!dw_stealth_section.empty())

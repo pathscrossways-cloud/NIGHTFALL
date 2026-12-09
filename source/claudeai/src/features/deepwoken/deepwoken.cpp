@@ -150,6 +150,19 @@ namespace
 		g_left_down = false;
 	}
 
+	void move_mouse_relative(int dx, int dy)
+	{
+		if (dx == 0 && dy == 0)
+			return;
+
+		INPUT input{};
+		input.type = INPUT_MOUSE;
+		input.mi.dx = dx;
+		input.mi.dy = dy;
+		input.mi.dwFlags = MOUSEEVENTF_MOVE;
+		SendInput(1, &input, sizeof(INPUT));
+	}
+
 	HWND g_roblox_window = nullptr;
 	std::uint64_t g_last_window_lookup = 0;
 
@@ -275,6 +288,105 @@ namespace
 			walk(root, max_depth);
 
 		return bounds;
+	}
+
+	// Joint layout shared with the overlay renderer. R15 names first, R6
+	// fallbacks are resolved by the caller.
+	const char* const k_bone_names[deepwoken::entity_t::k_bone_count] = {
+		"Head", "UpperTorso", "LowerTorso",
+		"LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm",
+		"LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg",
+		"HumanoidRootPart"
+	};
+
+	void fill_skeleton(const rbx::instance_t& model, deepwoken::entity_t& entity)
+	{
+		if (!model.address)
+			return;
+
+		for (int i = 0; i < deepwoken::entity_t::k_bone_count; ++i)
+		{
+			const rbx::instance_t bone = model.find_first_child(k_bone_names[i]);
+			if (!bone.address)
+				continue;
+
+			primitive_data_t primitive{};
+			if (!read_primitive(bone, primitive))
+				continue;
+
+			entity.bones[i] = primitive.position;
+			entity.bone_valid[i] = true;
+		}
+
+		// R6 rigs: Torso / Left Arm / Right Arm / Left Leg / Right Leg.
+		if (!entity.bone_valid[1])
+		{
+			const rbx::instance_t torso = model.find_first_child("Torso");
+			primitive_data_t primitive{};
+			if (torso.address && read_primitive(torso, primitive))
+			{
+				entity.bones[1] = primitive.position;
+				entity.bones[2] = primitive.position;
+				entity.bone_valid[1] = entity.bone_valid[2] = true;
+			}
+		}
+
+		const struct { const char* name; int index; } r6[] = {
+			{ "Left Arm", 3 }, { "Right Arm", 5 },
+			{ "Left Leg", 7 }, { "Right Leg", 9 }
+		};
+		for (const auto& link : r6)
+		{
+			if (entity.bone_valid[link.index])
+				continue;
+
+			const rbx::instance_t limb = model.find_first_child(link.name);
+			primitive_data_t primitive{};
+			if (limb.address && read_primitive(limb, primitive))
+			{
+				entity.bones[link.index] = primitive.position;
+				entity.bone_valid[link.index] = true;
+			}
+		}
+	}
+
+	// Reads the local BreakMeter (0..100 in Deepwoken). Returns false when the
+	// instance is absent, e.g. outside combat.
+	bool break_meter_ratio(float& ratio)
+	{
+		ratio = 0.f;
+		if (!game::local_character.address)
+			return false;
+
+		const rbx::instance_t meter = game::local_character.find_first_child("BreakMeter");
+		if (!meter.address)
+			return false;
+
+		float value = memory->read<float>(meter.address + Offsets::Misc::Value);
+		if (!std::isfinite(value) || std::fabs(value) > 100000.f)
+		{
+			const rbx::instance_t value_child = meter.find_first_child("Value");
+			if (!value_child.address)
+				return false;
+			value = memory->read<float>(value_child.address + Offsets::Misc::Value);
+			if (!std::isfinite(value) || std::fabs(value) > 100000.f)
+				return false;
+		}
+
+		float maximum = 0.f;
+		const rbx::instance_t max_child = meter.find_first_child("MaxValue");
+		if (max_child.address)
+		{
+			maximum = memory->read<float>(max_child.address + Offsets::Misc::Value);
+			if (!std::isfinite(maximum) || maximum <= 0.f)
+				maximum = 0.f;
+		}
+
+		if (maximum <= 0.f)
+			maximum = 100.f;
+
+		ratio = std::clamp(value / maximum, 0.f, 1.f);
+		return true;
 	}
 
 	bool find_any_position(const rbx::instance_t& root, math::vector3& out, int max_depth = 2)
@@ -521,6 +633,301 @@ namespace
 	}
 
 	// -----------------------------------------------------------------
+	// aim assist / defense / world (all input or client-local only)
+	// -----------------------------------------------------------------
+	struct aim_candidate_t
+	{
+		math::vector3 world{};
+		math::vector2 screen{};
+		float screen_distance{ 0.f };
+	};
+
+	void consider_aim_candidate(std::vector<aim_candidate_t>& candidates,
+		const math::vector3& world,
+		const math::matrix4& view,
+		const math::vector2& dims,
+		const math::vector2& center,
+		float max_screen_distance)
+	{
+		math::vector2 screen{};
+		if (!game::visengine.world_to_screen(world, screen, dims, view))
+			return;
+
+		const float dx = screen.x - center.x;
+		const float dy = screen.y - center.y;
+		const float distance = std::sqrt(dx * dx + dy * dy);
+		if (distance > max_screen_distance)
+			return;
+
+		candidates.push_back({ world, screen, distance });
+	}
+
+	void aim_tick(const deepwoken::snapshot_t& s)
+	{
+		if (!settings::deepwoken::aim_assist)
+			return;
+		if (!input_allowed() || !game::visengine.address)
+			return;
+
+		if (settings::deepwoken::aim_require_attack)
+		{
+			const bool attacking = settings::deepwoken::auto_attack
+				|| settings::deepwoken::auto_farm
+				|| (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+			if (!attacking)
+				return;
+		}
+
+		static std::uint64_t next_aim = 0;
+		const std::uint64_t now = now_ms();
+		if (now < next_aim)
+			return;
+		next_aim = now + (settings::deepwoken::legit_mode ? random_int(24, 42) : 12);
+
+		const math::matrix4 view = game::visengine.get_viewmatrix();
+		const math::vector2 dims = game::visengine.get_dimensions();
+		if (dims.x <= 1.f || dims.y <= 1.f)
+			return;
+
+		const math::vector2 center{ dims.x * 0.5f, dims.y * 0.5f };
+		std::vector<aim_candidate_t> candidates;
+		candidates.reserve(24);
+
+		if (settings::deepwoken::aim_target_mobs)
+		{
+			for (const deepwoken::entity_t& mob : s.mobs)
+			{
+				if (!mob.has_humanoid || mob.health <= 0.f)
+					continue;
+				if (mob.distance > settings::deepwoken::combat_range)
+					continue;
+
+				math::vector3 aim_point = mob.position;
+				aim_point.y += 1.2f;
+				if (mob.bounds.valid)
+				{
+					aim_point.x = (mob.bounds.min.x + mob.bounds.max.x) * 0.5f;
+					aim_point.z = (mob.bounds.min.z + mob.bounds.max.z) * 0.5f;
+					aim_point.y = mob.bounds.max.y - 0.3f;
+				}
+
+				consider_aim_candidate(candidates, aim_point, view, dims, center,
+					settings::deepwoken::aim_fov);
+			}
+		}
+
+		if (settings::deepwoken::aim_target_players && game::players.address)
+		{
+			for (rbx::player_t& player : game::players.get_children<rbx::player_t>())
+			{
+				if (!player.address || player.address == game::local_player.address)
+					continue;
+
+				const std::string name = player.get_name();
+				if (settings::deepwoken::aim_ignore_whitelist
+					&& settings::playerlist::is_whitelisted(name))
+					continue;
+
+				const rbx::model_instance_t model = player.get_model_instance();
+				if (!model.address)
+					continue;
+
+				const rbx::instance_t humanoid = model.find_first_child("Humanoid");
+				if (humanoid.address)
+				{
+					const float health = memory->read<float>(humanoid.address + Offsets::Humanoid::Health);
+					if (std::isfinite(health) && health <= 0.f)
+						continue;
+				}
+
+				const rbx::instance_t head = model.find_first_child("Head");
+				const rbx::instance_t root = model.find_first_child("HumanoidRootPart");
+
+				primitive_data_t primitive{};
+				if (head.address)
+				{
+					if (!read_primitive(head, primitive))
+						continue;
+				}
+				else if (root.address)
+				{
+					if (!read_primitive(root, primitive))
+						continue;
+					primitive.position.y += 1.4f;
+				}
+				else
+				{
+					continue;
+				}
+
+				consider_aim_candidate(candidates, primitive.position, view, dims, center,
+					settings::deepwoken::aim_fov);
+			}
+		}
+
+		if (settings::deepwoken::aim_target_mobs && settings::deepwoken::aim_target_players)
+		{
+			// Mobs and players compete purely on screen distance.
+		}
+
+		if (candidates.empty())
+			return;
+
+		const aim_candidate_t* best = &candidates.front();
+		for (const aim_candidate_t& candidate : candidates)
+		{
+			if (candidate.screen_distance < best->screen_distance)
+				best = &candidate;
+		}
+
+		const float delta_x = best->screen.x - center.x;
+		const float delta_y = best->screen.y - center.y;
+		if (std::fabs(delta_x) < 2.f && std::fabs(delta_y) < 2.f)
+			return;
+
+		const float smooth = (std::max)(1.2f, settings::deepwoken::aim_smooth);
+		int dx = static_cast<int>(std::lround(delta_x / smooth));
+		int dy = static_cast<int>(std::lround(delta_y / smooth));
+
+		if (settings::deepwoken::legit_mode)
+		{
+			dx += random_int(-1, 1);
+			dy += random_int(-1, 1);
+			if (random_int(0, 99) < 2)
+				return;
+		}
+
+		dx = std::clamp(dx, -70, 70);
+		dy = std::clamp(dy, -70, 70);
+		move_mouse_relative(dx, dy);
+	}
+
+	void defense_tick(deepwoken::snapshot_t& s)
+	{
+		if (!input_allowed() || !s.local_valid)
+			return;
+
+		static std::uint64_t last_vent = 0;
+		static std::uint64_t last_roll = 0;
+		const std::uint64_t now = now_ms();
+
+		if (settings::deepwoken::auto_vent && now - last_vent >= static_cast<std::uint64_t>(
+			(std::max)(1000, settings::deepwoken::vent_cooldown_ms)))
+		{
+			float ratio = 0.f;
+			const float threshold = std::clamp(settings::deepwoken::break_guard_percent, 1, 100) / 100.f;
+			if (break_meter_ratio(ratio) && ratio >= threshold)
+			{
+				tap_vk(settings::deepwoken::vent_key, 22);
+				last_vent = now;
+			}
+		}
+
+		if (settings::deepwoken::roll_behind && settings::deepwoken::auto_dodge
+			&& now - last_roll >= 900)
+		{
+			math::vector3 forward{};
+			if (!camera_forward(forward))
+				return;
+
+			for (const deepwoken::entity_t& mob : s.mobs)
+			{
+				if (mob.distance > settings::deepwoken::combat_range || mob.distance < 0.1f)
+					continue;
+
+				math::vector3 direction{
+					mob.position.x - s.local_position.x,
+					0.f,
+					mob.position.z - s.local_position.z
+				};
+				const float length = std::sqrt(direction.x * direction.x + direction.z * direction.z);
+				if (length < 0.001f)
+					continue;
+
+				const float dot = (direction.x * forward.x + direction.z * forward.z) / length;
+				if (dot < -0.25f)
+				{
+					tap_vk(VK_SPACE, 16);
+					last_roll = now;
+					break;
+				}
+			}
+		}
+	}
+
+	void world_tick()
+	{
+		static std::uint64_t next_run = 0;
+		static bool fullbright_applied = false;
+		static bool fov_applied = false;
+		static float original_brightness = 0.f;
+		static math::vector3 original_ambient{};
+		static math::vector3 original_outdoor{};
+		static float original_fov = 70.f;
+
+		const std::uint64_t now = now_ms();
+		if (now < next_run)
+			return;
+		next_run = now + 250;
+
+		if (!game::datamodel.address)
+			return;
+
+		const rbx::instance_t lighting = game::datamodel.find_first_child_by_class("Lighting");
+		if (lighting.address)
+		{
+			if (settings::deepwoken::fullbright)
+			{
+				if (!fullbright_applied)
+				{
+					original_brightness = memory->read<float>(lighting.address + Offsets::Lighting::Brightness);
+					original_ambient = memory->read<math::vector3>(lighting.address + Offsets::Lighting::Ambient);
+					original_outdoor = memory->read<math::vector3>(lighting.address + Offsets::Lighting::OutdoorAmbient);
+					fullbright_applied = true;
+				}
+
+				const float ambient = std::clamp(settings::deepwoken::fullbright_ambient, 0.f, 1.f);
+				memory->write<float>(lighting.address + Offsets::Lighting::Brightness,
+					std::clamp(settings::deepwoken::fullbright_brightness, 0.f, 10.f));
+				memory->write<math::vector3>(lighting.address + Offsets::Lighting::Ambient,
+					{ ambient, ambient, ambient });
+				memory->write<math::vector3>(lighting.address + Offsets::Lighting::OutdoorAmbient,
+					{ ambient, ambient, ambient });
+			}
+			else if (fullbright_applied)
+			{
+				memory->write<float>(lighting.address + Offsets::Lighting::Brightness, original_brightness);
+				memory->write<math::vector3>(lighting.address + Offsets::Lighting::Ambient, original_ambient);
+				memory->write<math::vector3>(lighting.address + Offsets::Lighting::OutdoorAmbient, original_outdoor);
+				fullbright_applied = false;
+			}
+		}
+
+		if (game::camera)
+		{
+			if (settings::deepwoken::fov_override)
+			{
+				if (!fov_applied)
+				{
+					original_fov = memory->read<float>(game::camera + Offsets::Camera::FieldOfView);
+					if (!std::isfinite(original_fov) || original_fov < 1.f || original_fov > 179.f)
+						original_fov = 70.f;
+					fov_applied = true;
+				}
+
+				memory->write<float>(game::camera + Offsets::Camera::FieldOfView,
+					std::clamp(settings::deepwoken::fov_value, 20.f, 120.f));
+			}
+			else if (fov_applied)
+			{
+				memory->write<float>(game::camera + Offsets::Camera::FieldOfView, original_fov);
+				fov_applied = false;
+			}
+		}
+	}
+
+
+	// -----------------------------------------------------------------
 	// state
 	// -----------------------------------------------------------------
 	std::mutex g_snapshot_mtx;
@@ -628,6 +1035,19 @@ namespace
 				(std::max)(1, settings::deepwoken::parry_jitter_ms))
 			: 0;
 
+		// Anti-breaker: a parry attempt at a high break meter usually gets
+		// guard-broken instead. Mira guards this the same way.
+		bool parry_blocked = false;
+		if (settings::deepwoken::break_guard)
+		{
+			float ratio = 0.f;
+			if (break_meter_ratio(ratio)
+				&& ratio * 100.f >= static_cast<float>(settings::deepwoken::break_guard_percent))
+			{
+				parry_blocked = true;
+			}
+		}
+
 		if (lower_name.find("tendril") != std::string::npos)
 		{
 			if (settings::deepwoken::auto_dodge)
@@ -641,7 +1061,7 @@ namespace
 
 		if (lower_name.find("spikestab") != std::string::npos)
 		{
-			if (settings::deepwoken::auto_parry)
+			if (settings::deepwoken::auto_parry && !parry_blocked)
 			{
 				// ... and ~0.6 s for the chaser SpikeStabEff before parrying.
 				const int delay = settings::deepwoken::legit_mode ? (575 + jitter) : 600;
@@ -650,7 +1070,7 @@ namespace
 			return;
 		}
 
-		if (settings::deepwoken::auto_parry)
+		if (settings::deepwoken::auto_parry && !parry_blocked)
 			queue_action('F', settings::deepwoken::parry_delay_ms + jitter);
 
 		if (settings::deepwoken::auto_dodge && random_int(0, 3) == 0)
@@ -1043,8 +1463,10 @@ namespace
 				entity.instance = child;
 				entity.name = display_name_from(raw_name);
 				entity.position = primitive.position;
-				if (settings::deepwoken::esp_mobs)
+				if (settings::deepwoken::esp_mobs || settings::deepwoken::esp_skeleton)
 					entity.bounds = compute_bounds(child, 2);
+				if (settings::deepwoken::esp_skeleton)
+					fill_skeleton(child, entity);
 
 				if (s.local_valid)
 					entity.distance = entity.position.distance(s.local_position);
@@ -1325,6 +1747,38 @@ namespace
 
 		draw_corner_box(ImGui::GetBackgroundDrawList(), min, max, base, 1.5f);
 
+		if (entity.has_humanoid && settings::deepwoken::esp_skeleton)
+		{
+			static const int links[][2] = {
+				{ 0, 1 }, { 1, 2 }, { 2, 11 },
+				{ 1, 3 }, { 3, 4 }, { 1, 5 }, { 5, 6 },
+				{ 2, 7 }, { 7, 8 }, { 2, 9 }, { 9, 10 }
+			};
+
+			for (const auto& link : links)
+			{
+				if (!entity.bone_valid[link[0]] || !entity.bone_valid[link[1]])
+					continue;
+
+				math::vector2 a{}, b{};
+				if (!game::visengine.world_to_screen(entity.bones[link[0]], a, dims, view))
+					continue;
+				if (!game::visengine.world_to_screen(entity.bones[link[1]], b, dims, view))
+					continue;
+
+				ImGui::GetBackgroundDrawList()->AddLine(
+					ImVec2(a.x, a.y), ImVec2(b.x, b.y), base, 1.4f);
+			}
+		}
+
+		if (settings::deepwoken::esp_tracers)
+		{
+			ImGui::GetBackgroundDrawList()->AddLine(
+				ImVec2(dims.x * 0.5f, dims.y),
+				ImVec2(min.x + box_width * 0.5f, max.y),
+				color_from(settings::deepwoken::tracer_color, 0.85f), 1.2f);
+		}
+
 		if (settings::deepwoken::esp_names)
 		{
 			char text[160];
@@ -1414,6 +1868,7 @@ namespace deepwoken
 
 			enforce_safe_mode();
 			movement_tick();
+			world_tick();
 
 			const std::uint64_t now = now_ms();
 
@@ -1427,6 +1882,8 @@ namespace deepwoken
 					}
 
 					automation_tick(working);
+					aim_tick(working);
+					defense_tick(working);
 				}
 
 				next_scan = now + random_int(85, 125);
@@ -1452,6 +1909,15 @@ namespace deepwoken
 		const math::vector2 dims = game::visengine.get_dimensions();
 		if (dims.x <= 1.f || dims.y <= 1.f)
 			return;
+
+		if (settings::deepwoken::aim_assist && settings::deepwoken::aim_show_fov)
+		{
+			ImGui::GetBackgroundDrawList()->AddCircle(
+				ImVec2(dims.x * 0.5f, dims.y * 0.5f),
+				settings::deepwoken::aim_fov,
+				color_from(settings::deepwoken::aim_color, 0.55f),
+				96, 1.2f);
+		}
 
 		if (settings::deepwoken::esp_chests)
 		{
@@ -1530,6 +1996,38 @@ namespace deepwoken
 				ImAdd::CheckBox("Require Game Focus", &settings::deepwoken::require_foreground);
 
 				ImGui::Spacing();
+				ImGui::TextDisabled("Aim assist (external mouse movement)");
+				ImAdd::CheckBox("Aim Assist", &settings::deepwoken::aim_assist);
+				if (settings::deepwoken::aim_assist)
+				{
+					ImAdd::SliderFloat("FOV Radius", &settings::deepwoken::aim_fov, 20.f, 600.f, "%.0f px");
+					ImAdd::SliderFloat("Smoothing", &settings::deepwoken::aim_smooth, 1.2f, 20.f, "%.1f");
+					ImAdd::CheckBox("Target Players", &settings::deepwoken::aim_target_players);
+					ImAdd::CheckBox("Target Mobs", &settings::deepwoken::aim_target_mobs);
+					ImAdd::CheckBox("Ignore Whitelist", &settings::deepwoken::aim_ignore_whitelist);
+					ImAdd::CheckBox("Only While Attacking", &settings::deepwoken::aim_require_attack);
+					ImAdd::CheckBox("Show FOV Circle", &settings::deepwoken::aim_show_fov);
+					ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth());
+					ImAdd::ColorEdit4("##aim_color", settings::deepwoken::aim_color);
+				}
+
+				ImGui::Spacing();
+				ImGui::TextDisabled("Defense extensions");
+				ImAdd::CheckBox("Break Guard", &settings::deepwoken::break_guard);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Skips parry attempts while your break meter is above the threshold.");
+				if (settings::deepwoken::break_guard)
+					ImAdd::SliderInt("Break Threshold", &settings::deepwoken::break_guard_percent, 10, 95, "%d%%");
+
+				ImAdd::CheckBox("Auto Vent", &settings::deepwoken::auto_vent);
+				if (settings::deepwoken::auto_vent)
+					ImAdd::SliderInt("Vent Cooldown", &settings::deepwoken::vent_cooldown_ms, 1500, 20000, "%d ms");
+
+				ImAdd::CheckBox("Roll If Behind", &settings::deepwoken::roll_behind);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Dodges when an attacker is behind you within combat range.");
+
+				ImGui::Spacing();
 				ImGui::TextDisabled("Cue delays use the reference timings:");
 				ImGui::TextDisabled("SpikeStabEff -> parry @ ~0.60s, HitTendril -> dodge @ ~0.59s");
 				ImGui::TextDisabled("No Fall and Infinite Jump are in the Movement tab.");
@@ -1601,7 +2099,27 @@ namespace deepwoken
 				ImAdd::CheckBox("Names", &settings::deepwoken::esp_names);
 				ImAdd::CheckBox("Distance", &settings::deepwoken::esp_distance);
 				ImAdd::CheckBox("Health Bars", &settings::deepwoken::esp_health);
+				ImAdd::CheckBox("Skeleton", &settings::deepwoken::esp_skeleton);
+				ImAdd::CheckBox("Tracers", &settings::deepwoken::esp_tracers);
+				if (settings::deepwoken::esp_tracers)
+				{
+					ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth());
+					ImAdd::ColorEdit4("##tracer_color", settings::deepwoken::tracer_color);
+				}
 				ImAdd::SliderFloat("Max Distance", &settings::deepwoken::esp_max_distance, 50.f, 3000.f, "%.0f");
+
+				ImGui::Spacing();
+				ImGui::TextDisabled("World");
+				ImAdd::CheckBox("Fullbright", &settings::deepwoken::fullbright);
+				if (settings::deepwoken::fullbright)
+				{
+					ImAdd::SliderFloat("Brightness", &settings::deepwoken::fullbright_brightness, 0.5f, 8.f, "%.1f");
+					ImAdd::SliderFloat("Ambient", &settings::deepwoken::fullbright_ambient, 0.f, 1.f, "%.2f");
+				}
+
+				ImAdd::CheckBox("FOV Override", &settings::deepwoken::fov_override);
+				if (settings::deepwoken::fov_override)
+					ImAdd::SliderFloat("Camera FOV", &settings::deepwoken::fov_value, 20.f, 120.f, "%.0f");
 			}
 			else if (subtab == 3)
 			{

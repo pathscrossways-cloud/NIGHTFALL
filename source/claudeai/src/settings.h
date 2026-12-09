@@ -398,6 +398,36 @@ namespace settings
 		inline int  reaction_miss_percent{ 12 }; // deliberately miss some cues like a human
 		inline bool panic_low_health{ false };  // release automation when local HP drops
 		inline float panic_health{ 25.0f };
+
+		// --- aim assist (external, input only) ---------------------------
+		inline bool aim_assist{ false };        // move the mouse toward the closest on-screen target
+		inline float aim_fov{ 140.0f };          // screen-space radius in pixels
+		inline float aim_smooth{ 5.0f };         // higher = slower approach
+		inline bool aim_target_players{ true };
+		inline bool aim_target_mobs{ true };
+		inline bool aim_ignore_whitelist{ true };
+		inline bool aim_require_attack{ true };  // only aim while auto attack/farm or LMB is held
+		inline bool aim_show_fov{ true };
+		inline float aim_color[4]{ 0.70f, 0.45f, 1.00f, 1.00f };
+
+		// --- defense extensions (ported from Mira's auto-defense) --------
+		inline bool break_guard{ true };         // skip parry attempts while break meter is high
+		inline int  break_guard_percent{ 60 };
+		inline bool auto_vent{ false };          // vent the break meter when it gets dangerous
+		inline int  vent_key{ 'G' };
+		inline int  vent_cooldown_ms{ 8000 };
+		inline bool roll_behind{ false };        // dodge when something is attacking from behind
+
+		// --- world / overlay QoL -----------------------------------------
+		inline bool fullbright{ false };
+		inline float fullbright_brightness{ 3.0f };
+		inline float fullbright_ambient{ 0.55f };
+		inline bool fov_override{ false };
+		inline float fov_value{ 70.0f };
+
+		// --- extra ESP ----------------------------------------------------
+		inline bool esp_tracers{ false };
+		inline float tracer_color[4]{ 0.70f, 0.45f, 1.00f, 1.00f };
 	}
 
 	namespace globals
