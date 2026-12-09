@@ -89,6 +89,7 @@ namespace rbx
 		math::vector3 get_size();
 		math::vector3 get_position();
 		math::matrix3 get_rotation();
+		std::uint64_t get_owner() const;
 	};
 
 	struct visualengine_t final : public addressable_t

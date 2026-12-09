@@ -185,6 +185,11 @@ math::matrix3 rbx::primitive_t::get_rotation()
 	return memory->read<math::matrix3>(this->address + Offsets::Primitive::Rotation);
 }
 
+std::uint64_t rbx::primitive_t::get_owner() const
+{
+	return memory->read<std::uint64_t>(this->address + Offsets::Primitive::Owner);
+}
+
 math::vector2 rbx::visualengine_t::get_dimensions()
 {
 	return memory->read<math::vector2>(this->address + Offsets::VisualEngine::Dimensions);

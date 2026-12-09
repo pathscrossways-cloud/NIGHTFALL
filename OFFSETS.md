@@ -12,9 +12,45 @@ Two layouts are supported by the updater (see `OffsetUpdater.hpp`):
 So the root of the repo is the provider root:
 
 ```
-offsets.json                    latest
-version-11f155f3450f4c8e/offsets.json   pinned example
+offsets.json                              latest
+version-2c6fd5e09aaf4cfa/offsets.json     pinned to the running client
 ```
+
+## Current pin
+
+`version-2c6fd5e09aaf4cfa` (client `0.748.0`) — 394 offsets, dumped 17/11/2026
+with RbxDumperV2 2.2.5. `Offsets.hpp` is generated from this dump and matches it
+one-for-one, so the defaults are safe even if `offsets.json` is missing.
+
+Refresh it with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\sync-offsets.ps1
+```
+
+## Network ownership
+
+`Primitive.Owner` is in the dump (`0x220`). It is the ownership id the engine
+uses for the physics assembly:
+
+- read the owner of your own `HumanoidRootPart`,
+- compare it to the owner of the target part,
+- equal ids ⇒ the client owns that assembly ⇒ CFrame/velocity writes stick;
+  different ids ⇒ the server owns it ⇒ the write is overwritten next tick.
+
+That is the same test the Lua scripts do with `gethiddenproperty(..., "NetworkOwnerV3")`.
+
+`Player.SimulationRadius` / `MaxSimulationRadius` are hidden *reflection*
+properties, not part of this dump. There is no safe offset for them, and writing
+a guessed offset will corrupt the Player object. Do not fake them; ownership has
+to be granted by the server, not requested from the client.
+
+## What is not here
+
+- hidden properties outside the dumped class list (simulation radius, some
+  internal flags) — these need the reflection property table, not a fixed offset,
+- method calls / remote invocations — those are not memory fields at all,
+- anything that depends on server trust (damage, hits, ownership grants).
 
 ## After a Roblox update
 

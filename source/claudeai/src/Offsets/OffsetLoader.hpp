@@ -152,6 +152,7 @@ namespace OffsetLoader {
                 O(GuiObject, Rotation) O(GuiObject, ScreenGui_Enabled) O(GuiObject, Size) O(GuiObject, Text)
                 O(GuiObject, TextColor3) O(GuiObject, Visible) O(GuiObject, ZIndex)
                 END
+                SEC(HandleAdornment) O(HandleAdornment, CFrame) END
                 SEC(Humanoid)
                 O(Humanoid, AutoJumpEnabled) O(Humanoid, AutoRotate) O(Humanoid, AutomaticScalingEnabled)
                 O(Humanoid, BreakJointsOnDeath) O(Humanoid, CameraOffset) O(Humanoid, DisplayDistanceType)
@@ -192,7 +193,7 @@ namespace OffsetLoader {
                 END
                 SEC(MemEnforcedLRUCache) O(MemEnforcedLRUCache, Head) END
                 SEC(MeshContentProvider) O(MeshContentProvider, LRUHolder) END
-                SEC(MeshPart) O(MeshPart, MeshId) O(MeshPart, Texture) END
+                SEC(MeshPart) O(MeshPart, MeshId) O(MeshPart, MeshSize) O(MeshPart, Texture) END
                 SEC(Misc) O(Misc, Adornee) O(Misc, AnimationId) O(Misc, StringLength) O(Misc, Value) END
                 SEC(Model) O(Model, PrimaryPart) O(Model, Scale) END
                 SEC(ModuleScript) O(ModuleScript, ByteCode) O(ModuleScript, GUID) O(ModuleScript, Hash) O(ModuleScript, IsCoreScript) END
@@ -284,7 +285,7 @@ namespace OffsetLoader {
                 O(VisualEngine, Dimensions) O(VisualEngine, FakeDataModel) O(VisualEngine, Pointer)
                 O(VisualEngine, RenderView) O(VisualEngine, ViewMatrix)
                 END
-                SEC(Weld) O(Weld, Part0) O(Weld, Part1) END
+                SEC(JointInstance) O(JointInstance, Part0) O(JointInstance, Part1) END
                 SEC(WeldConstraint) O(WeldConstraint, Part0) O(WeldConstraint, Part1) END
                 SEC(WindowInputState) O(WindowInputState, CapsLock) O(WindowInputState, CurrentTextBox) END
                 SEC(Workspace)
