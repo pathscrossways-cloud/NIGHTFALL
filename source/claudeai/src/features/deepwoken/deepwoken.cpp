@@ -1609,7 +1609,45 @@ namespace
 
 		// Attack / farm.
 		const bool wants_attack = settings::deepwoken::auto_attack || settings::deepwoken::auto_farm;
-		if (wants_attack)
+
+		// Auto Feint works both for our own auto-attacks and for a manual M1
+		// the user is holding: cancel the current swing with M2.
+		bool feinted_this_tick = false;
+		if (settings::deepwoken::auto_feint
+			&& now - g_last_feint >= static_cast<std::uint64_t>(
+				(std::max)(400, settings::deepwoken::feint_cooldown_ms)))
+		{
+			const bool manual_attack = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+			if (wants_attack || manual_attack)
+			{
+				float feint_distance = -1.f;
+				deepwoken::entity_t* feint_target = nearest_mob(
+					s, settings::deepwoken::attack_range, feint_distance);
+				const bool target_ok = feint_target && feint_distance >= 0.f
+					&& (!s.local_valid
+						|| facing_target(s.local_position, feint_target->position));
+
+				if (target_ok
+					&& random_int(0, 99) < std::clamp(settings::deepwoken::feint_chance_percent, 0, 100))
+				{
+					if (!manual_attack)
+					{
+						mouse_left_up();
+						click_left(14);
+					}
+
+					const int delay = settings::deepwoken::legit_mode
+						? settings::deepwoken::feint_delay_ms + random_int(-15, 30)
+						: settings::deepwoken::feint_delay_ms;
+					queue_click(true, delay);
+					g_last_feint = now;
+					g_last_attack = now;
+					feinted_this_tick = true;
+				}
+			}
+		}
+
+		if (wants_attack && !feinted_this_tick)
 		{
 			float attack_distance = -1.f;
 			deepwoken::entity_t* attack_target = nearest_mob(s, settings::deepwoken::attack_range, attack_distance);
@@ -1622,26 +1660,7 @@ namespace
 
 			if (attack_target && attack_distance >= 0.f && attack_facing && !pause_attack)
 			{
-				// Auto Feint: start a swing and cancel it with M2, baiting a
-				// parry without committing to the attack. External version of
-				// Mira's reactive feint (we cannot read the enemy's intent).
-				const bool do_feint = settings::deepwoken::auto_feint
-					&& now - g_last_feint >= static_cast<std::uint64_t>(
-						(std::max)(400, settings::deepwoken::feint_cooldown_ms))
-					&& random_int(0, 99) < std::clamp(settings::deepwoken::feint_chance_percent, 0, 100);
-
-				if (do_feint)
-				{
-					mouse_left_up();
-					click_left(14);
-					const int delay = settings::deepwoken::legit_mode
-						? settings::deepwoken::feint_delay_ms + random_int(-15, 30)
-						: settings::deepwoken::feint_delay_ms;
-					queue_click(true, delay);
-					g_last_feint = now;
-					g_last_attack = now;
-				}
-				else if (settings::deepwoken::m1_hold)
+				if (settings::deepwoken::m1_hold)
 				{
 					// M1-hold with short, randomized releases. Endless perfectly
 					// continuous M1 is both unnatural and easy to spot.
