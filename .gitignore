@@ -22,3 +22,5 @@ _nightfall_update.bat
 offsets.json.new
 offsets.json.bak
 configs/game/
+tools/offset-state.json
+tools/offsets-daemon.vbs

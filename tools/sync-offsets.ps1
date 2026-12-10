@@ -1,16 +1,30 @@
 param(
-    [string]$Version = ""
+    [string]$Version = "",
+    [switch]$FromProvider,
+    [switch]$Push
 )
 
-# Pulls a dump from https://offsets.imtheo.lol and installs it as both the live
-# root offsets.json and the pinned version-<hash>/offsets.json.
+# Installs offsets for the running Roblox client.
 #
-#   tools\sync-offsets.ps1                         # match the installed Roblox client
-#   tools\sync-offsets.ps1 -Version version-2c6fd5e09aaf4cfa
+# Default: derive them locally from the live client (the imtheo provider is no
+# longer maintained):
+#
+#   tools\sync-offsets.ps1
+#   tools\sync-offsets.ps1 -Push
+#
+# Legacy: pull a dump from the old provider:
+#
+#   tools\sync-offsets.ps1 -FromProvider -Version version-2c6fd5e09aaf4cfa
 
 $ErrorActionPreference = "Stop"
-
 $root = Split-Path -Parent $PSScriptRoot
+
+if (-not $FromProvider) {
+    $rebase = Join-Path $PSScriptRoot "rebase-offsets.ps1"
+    if ($Push) { & $rebase -Push } else { & $rebase }
+    exit $LASTEXITCODE
+}
+
 $base = "https://offsets.imtheo.lol"
 $headers = @{ "User-Agent" = "NIGHTFALL-offset-sync/1.0"; "Accept" = "*/*" }
 
@@ -44,20 +58,6 @@ if (-not $Version) {
     Write-Host "Installed client: $Version ($($client.FileVersion))"
 }
 
-try {
-    $list = Invoke-RestMethod -Uri "$base/versions" -Headers $headers -TimeoutSec 60
-    $known = $list | Where-Object { $_.version -eq $Version }
-    if ($known) {
-        Write-Host "Provider has a dump for $Version"
-    }
-    else {
-        Write-Warning "$Version is not listed by the provider yet. Trying a direct download."
-    }
-}
-catch {
-    Write-Warning "Could not read $base/versions: $($_.Exception.Message)"
-}
-
 $url = "$base/$Version/offsets.json"
 $tmp = Join-Path $env:TEMP "nightfall-offsets.json"
 Write-Host "Downloading $url"
@@ -74,13 +74,12 @@ New-Item -ItemType Directory -Force $pinDir | Out-Null
 Copy-Item -LiteralPath $tmp -Destination (Join-Path $pinDir "offsets.json") -Force
 Copy-Item -LiteralPath $tmp -Destination (Join-Path $root "offsets.json") -Force
 
-$old = Get-ChildItem $root -Directory -Filter "version-*" |
-    Where-Object { $_.Name -ne $Version } |
-    Select-Object -ExpandProperty Name
-
 Write-Host "Installed $($json.'Total Offsets') offsets for $Version"
 Write-Host "  $root\offsets.json"
 Write-Host "  $pinDir\offsets.json"
-if ($old) {
-    Write-Host "Old pins left untouched: $($old -join ', ')"
+
+if ($Push) {
+    git -C $root add offsets.json "$Version/offsets.json"
+    git -C $root commit -m "chore(offsets): sync $Version"
+    git -C $root push
 }

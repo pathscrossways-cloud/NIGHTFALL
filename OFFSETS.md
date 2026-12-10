@@ -19,14 +19,20 @@ version-2c6fd5e09aaf4cfa/offsets.json     pinned to the running client
 ## Current pin
 
 `version-2c6fd5e09aaf4cfa` (client `0.748.0`) — 394 offsets, dumped 17/11/2026
-with RbxDumperV2 2.2.5. `Offsets.hpp` is generated from this dump and matches it
-one-for-one, so the defaults are safe even if `offsets.json` is missing.
+with RbxDumperV2 2.2.5. This is the last third-party dump and stays as the base
+layout; the always-on daemon replaces it with a locally validated dump the first
+time a character is in a world on a newer client. `Offsets.hpp` is generated
+from this dump and matches it one-for-one, so the defaults are safe even if
+`offsets.json` is missing.
 
 Refresh it with:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\sync-offsets.ps1
+powershell -ExecutionPolicy Bypass -File tools\rebase-offsets.ps1
 ```
+
+`tools\sync-offsets.ps1` is kept as a thin wrapper around the same script
+(and still accepts `-FromProvider` to try the old `offsets.imtheo.lol` host).
 
 ## Network ownership
 
@@ -54,10 +60,57 @@ to be granted by the server, not requested from the client.
 
 ## After a Roblox update
 
-1. Get a fresh dump for the new `version-<hash>` (your dumper of choice).
-2. Put it at `version-<hash>/offsets.json`.
-3. Replace the root `offsets.json` with the same file.
-4. Commit and push. Running clients will pull it on next launch automatically.
+The provider (`offsets.imtheo.lol`) is no longer maintained, so the dump is
+produced locally from the running client:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\rebase-offsets.ps1 -Push
+```
+
+`tools\offsetdumper\nf-offsetdumper.exe` attaches read-only to
+`RobloxPlayerBeta.exe` (start the game and join a server first), finds the
+`FakeDataModel` and `VisualEngine` module pointers by scanning the module's
+data section, validates every property offset against live objects (instance
+tree, camera, humanoid, primitive, view matrix), and writes a dump tagged with
+the running `version-<hash>`.
+
+`VisualEngine::ViewMatrix` is a full view-projection matrix in this client, not
+a bare rotation: its rows are the view axes scaled by the projection factors,
+with the near-plane row and the camera look axis at the bottom. The dumper
+checks that layout instead of requiring an orthonormal 3x3.
+
+Exit codes: `6` = client is not in a game, `7` = no character loaded (still on
+the experience's main menu), other non-zero = validation failed. The daemon
+keeps the previous dump in every failure case.
+
+If a property offset fails validation the tool refuses to write unless
+`-Force` is passed; that is the signal that this layout needs the targeted
+search in `tools/offsetdumper/main.cpp` extended, not a blind relabel.
+
+## Always-on daemon
+
+`tools\offsets-daemon.ps1` watches `RobloxPlayerBeta.exe` forever. When a client
+version appears that has not been dumped yet, it runs the local dumper, and only
+when a character is actually in a world; validated output replaces both
+`offsets.json` and `version-<hash>/offsets.json` and is pushed automatically.
+Failed validation leaves the previous dump in place.
+
+Install it at logon (per-user, no elevation):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\install-offsets-task.ps1
+```
+
+It tries a Scheduled Task first and falls back to a hidden WScript launcher in
+the Startup folder plus an `HKCU\...\Run` entry when task creation is blocked.
+`-Uninstall` removes all of it. Log: `tools\offsets-daemon.log`.
+
+Pipeline:
+
+1. Start Roblox and join a game with a character.
+2. The daemon (or `tools\rebase-offsets.ps1`) dumps and validates.
+3. The result lands at `version-<hash>/offsets.json` and root `offsets.json`.
+4. Commit and push happen automatically. Running clients pull it on next launch.
 
 The `Roblox Version` field inside the JSON must equal the running client's
 `version-<hash>` folder name, or the updater rejects it.
