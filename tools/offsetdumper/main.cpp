@@ -356,6 +356,80 @@ namespace
         return 0;
     }
 
+    uint64_t child_by_name(uint64_t parent, const std::string& wanted, const offsets_t& o)
+    {
+        for (uint64_t child : children(parent, o))
+        {
+            if (instance_name(child, o) == wanted)
+                return child;
+        }
+        return 0;
+    }
+
+    // Player.ModelInstance can shift between client versions just like
+    // Workspace.CurrentCamera. The character is a child of Workspace named
+    // after the player, so when the stored slot is stale, look for a Model
+    // with a Humanoid that the Player object points at and adopt that slot.
+    uint64_t heal_player_model(uint64_t local_player, uint64_t ws, offsets_t& o, bool& ok)
+    {
+        ok = false;
+        if (!local_player || !ws)
+            return 0;
+
+        const std::string player_name = instance_name(local_player, o);
+        const uint64_t player_user_id = rdv<uint64_t>(local_player + o.player_userid);
+        if (g_verbose)
+        {
+            std::printf("    local player '%s' userid %llu, stored ModelInstance 0x%llx\n",
+                player_name.c_str(),
+                static_cast<unsigned long long>(player_user_id),
+                static_cast<unsigned long long>(o.player_model));
+        }
+
+        for (uint64_t child : children(ws, o))
+        {
+            if (class_name(child, o) != "Model")
+                continue;
+            if (!player_name.empty() && instance_name(child, o) != player_name)
+                continue;
+            if (!child_by_class(child, "Humanoid", o) || !child_by_name(child, "HumanoidRootPart", o))
+                continue;
+
+            // Prefer the slot closest to the stored one; the Player object
+            // holds a few back-references to its character.
+            uintptr_t best = 0;
+            uintptr_t best_distance = ~static_cast<uintptr_t>(0);
+            for (uintptr_t off = 0; off <= 0x2000; off += 8)
+            {
+                if (rdv<uint64_t>(local_player + off) != child)
+                    continue;
+
+                const uintptr_t distance = off > o.player_model ? off - o.player_model : o.player_model - off;
+                if (distance < best_distance)
+                {
+                    best = off;
+                    best_distance = distance;
+                }
+            }
+
+            if (!best)
+                continue;
+
+            if (best != o.player_model)
+            {
+                std::printf("[+] auto-rebased Player.ModelInstance 0x%llx -> 0x%llx\n",
+                    static_cast<unsigned long long>(o.player_model),
+                    static_cast<unsigned long long>(best));
+                o.player_model = best;
+            }
+
+            ok = true;
+            return child;
+        }
+
+        return 0;
+    }
+
     // --------------------------------------------------------------- search
     struct found_anchor
     {
@@ -683,7 +757,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    const offsets_t o = load_offsets(root);
+    offsets_t o = load_offsets(root);
     const std::string stored_version = root.value("Roblox Version", std::string{});
 
     std::printf("[i] offsets file says %s\n", stored_version.empty() ? "?" : stored_version.c_str());
@@ -723,10 +797,16 @@ int main(int argc, char** argv)
     {
         const uint64_t players_pre = child_by_class(real_datamodel, "Players", o);
         const uint64_t local_pre = players_pre ? rdv<uint64_t>(players_pre + o.player_local) : 0;
-        const uint64_t model_pre = local_pre ? rdv<uint64_t>(local_pre + o.player_model) : 0;
+        uint64_t model_pre = local_pre ? rdv<uint64_t>(local_pre + o.player_model) : 0;
+        bool model_ok_pre = model_pre && class_name(model_pre, o) == "Model";
+        if (!model_ok_pre && local_pre)
+        {
+            const uint64_t ws_pre = child_by_class(real_datamodel, "Workspace", o);
+            model_pre = heal_player_model(local_pre, ws_pre, o, model_ok_pre);
+        }
         const uint64_t humanoid_pre = model_pre ? child_by_class(model_pre, "Humanoid", o) : 0;
-        const uint64_t root_pre = model_pre ? child_by_class(model_pre, "HumanoidRootPart", o) : 0;
-        if (!(model_pre && class_name(model_pre, o) == "Model" && humanoid_pre && root_pre))
+        const uint64_t root_pre = model_pre ? child_by_name(model_pre, "HumanoidRootPart", o) : 0;
+        if (!(model_ok_pre && humanoid_pre && root_pre))
         {
             std::printf("[!] no character is loaded yet (Player.LocalPlayer has no ModelInstance).\n"
                         "    Enter a world with a character; use --allow-menu to probe without one.\n");
@@ -784,11 +864,41 @@ int main(int argc, char** argv)
     const uint64_t place_id = rdv<uint64_t>(real_datamodel + o.dm_place);
     check("DataModel.GameId/PlaceId", true, (std::to_string(game_id) + "/" + std::to_string(place_id)).c_str());
 
-    const uint64_t camera_field = ws ? rdv<uint64_t>(ws + o.ws_camera) : 0;
-    const bool camera_field_ok = camera_field && class_name(camera_field, o) == "Camera";
-    const uint64_t camera = camera_field_ok
+    uint64_t camera_field = ws ? rdv<uint64_t>(ws + o.ws_camera) : 0;
+    bool camera_field_ok = camera_field && class_name(camera_field, o) == "Camera";
+    uint64_t camera = camera_field_ok
         ? camera_field
         : (ws ? child_by_class(ws, "Camera", o) : 0);
+
+    // Workspace's own fields can shift between client versions while inherited
+    // Instance fields stay put. If the stored CurrentCamera slot no longer
+    // points at the Camera child, look for that pointer near the stored slot
+    // and adopt the new offset.
+    if (!camera_field_ok && ws && camera)
+    {
+        const uintptr_t lo = o.ws_camera > 0x100 ? o.ws_camera - 0x100 : 0;
+        const uintptr_t hi = o.ws_camera + 0x100;
+        uintptr_t found = 0;
+        for (uintptr_t off = lo; off <= hi; off += 8)
+        {
+            if (rdv<uint64_t>(ws + off) == camera)
+            {
+                found = off;
+                break;
+            }
+        }
+
+        if (found)
+        {
+            std::printf("[+] auto-rebased Workspace.CurrentCamera 0x%llx -> 0x%llx\n",
+                static_cast<unsigned long long>(o.ws_camera),
+                static_cast<unsigned long long>(found));
+            o.ws_camera = found;
+            camera_field = camera;
+            camera_field_ok = true;
+        }
+    }
+
     if (g_verbose && ws)
     {
         std::printf("    ws.CurrentCamera field 0x%llx class '%s' resolved 0x%llx\n",
@@ -801,8 +911,12 @@ int main(int argc, char** argv)
     const uint64_t local_player = players ? rdv<uint64_t>(players + o.player_local) : 0;
     check("Player.LocalPlayer", local_player && class_name(local_player, o) == "Player", "");
 
-    const uint64_t model = local_player ? rdv<uint64_t>(local_player + o.player_model) : 0;
-    check("Player.ModelInstance", model && class_name(model, o) == "Model", "");
+    uint64_t model = local_player ? rdv<uint64_t>(local_player + o.player_model) : 0;
+    bool model_ok = model && class_name(model, o) == "Model";
+    if (!model_ok && local_player)
+        model = heal_player_model(local_player, ws, o, model_ok);
+
+    check("Player.ModelInstance", model_ok, "");
 
     const uint64_t humanoid = model ? child_by_class(model, "Humanoid", o) : 0;
     float health = 0.f, max_health = 0.f;
@@ -816,7 +930,7 @@ int main(int argc, char** argv)
     check("Humanoid.Health/MaxHealth", health_ok,
         (std::to_string(health) + "/" + std::to_string(max_health)).c_str());
 
-    const uint64_t root_part = model ? child_by_class(model, "HumanoidRootPart", o) : 0;
+    const uint64_t root_part = model ? child_by_name(model, "HumanoidRootPart", o) : 0;
     const uint64_t primitive = root_part ? rdv<uint64_t>(root_part + o.part_primitive) : 0;
     float part_pos[3]{}, part_size[3]{};
     if (primitive)
@@ -899,6 +1013,10 @@ int main(int argc, char** argv)
     }
     root["Offsets"]["FakeDataModel"]["Pointer"] = fake.rva;
     root["Offsets"]["VisualEngine"]["Pointer"] = visual.rva;
+    // Workspace fields can shift independently of Instance fields; keep the
+    // resolved slot so the next client version starts from the right place.
+    root["Offsets"]["Workspace"]["CurrentCamera"] = o.ws_camera;
+    root["Offsets"]["Player"]["ModelInstance"] = o.player_model;
 
     std::ofstream out(write_path, std::ios::binary | std::ios::trunc);
     if (!out.is_open())

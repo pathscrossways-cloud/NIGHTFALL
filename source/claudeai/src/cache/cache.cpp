@@ -1,5 +1,6 @@
 #include "cache.h"
 #include <thread>
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <cfloat>
@@ -82,17 +83,106 @@ static bool brickcolor_to_rgb(int id, float out[3])
 	}
 }
 
+// Player.ModelInstance can shift between client versions. The character Model
+// is a child of Workspace named after the player, so when the stored slot no
+// longer resolves to a Model, adopt the slot in the Player object that points
+// at it (preferring the one closest to the stored offset).
+static void heal_local_model_slot()
+{
+	if (!game::players.address || !game::workspace.address)
+		return;
+
+	rbx::instance_t local_player{ memory->read<std::uint64_t>(game::players.address + Offsets::Player::LocalPlayer) };
+	if (local_player.address == 0)
+		return;
+
+	rbx::instance_t model{ memory->read<std::uint64_t>(local_player.address + Offsets::Player::ModelInstance) };
+	if (model.address != 0 && model.get_class_name() == "Model")
+		return;
+
+	const std::string player_name = local_player.get_name();
+	const std::uintptr_t stored = Offsets::Player::ModelInstance;
+
+	for (rbx::instance_t& child : game::workspace.get_children())
+	{
+		if (child.get_class_name() != "Model")
+			continue;
+		if (!player_name.empty() && child.get_name() != player_name)
+			continue;
+		if (child.find_first_child_by_class("Humanoid").address == 0)
+			continue;
+
+		std::uintptr_t best = 0;
+		std::uintptr_t best_distance = ~static_cast<std::uintptr_t>(0);
+		for (std::uintptr_t off = 0; off <= 0x2000; off += 8)
+		{
+			if (memory->read<std::uint64_t>(local_player.address + off) != child.address)
+				continue;
+
+			const std::uintptr_t distance = off > stored ? off - stored : stored - off;
+			if (distance < best_distance)
+			{
+				best = off;
+				best_distance = distance;
+			}
+		}
+
+		if (best)
+		{
+			Offsets::Player::ModelInstance = best;
+			game::local_character = child;
+			return;
+		}
+	}
+}
+
 void cache::run()
 {
 	while (true)
 	{
 		std::vector<cache::entity_t> temp_cache;
 
+		{
+			static auto next_model_heal = std::chrono::steady_clock::now();
+			const auto now = std::chrono::steady_clock::now();
+			if (now >= next_model_heal)
+			{
+				next_model_heal = now + std::chrono::seconds(2);
+				heal_local_model_slot();
+			}
+		}
+
 		rbx::instance_t workspace = game::datamodel.find_first_child_by_class("Workspace");
 		if (workspace.address != 0)
 		{
 			game::workspace = workspace;
 			game::camera = memory->read<std::uint64_t>(workspace.address + Offsets::Workspace::CurrentCamera);
+
+			// Workspace's own fields can shift between client versions while the
+			// inherited Instance layout stays put. If the stored slot is empty,
+			// find the Camera child and look for the pointer near the stored
+			// offset, then fall back to the child itself.
+			if (!game::camera)
+			{
+				rbx::instance_t camera_child = workspace.find_first_child_by_class("Camera");
+				if (camera_child.address != 0)
+				{
+					const std::uintptr_t stored = Offsets::Workspace::CurrentCamera;
+					const std::uintptr_t lo = stored > 0x100 ? stored - 0x100 : 0;
+					for (std::uintptr_t off = lo; off <= stored + 0x100; off += 8)
+					{
+						if (memory->read<std::uint64_t>(workspace.address + off) == camera_child.address)
+						{
+							Offsets::Workspace::CurrentCamera = off;
+							game::camera = camera_child.address;
+							break;
+						}
+					}
+
+					if (!game::camera)
+						game::camera = camera_child.address;
+				}
+			}
 		}
 
 		cache::entity_t local_entity{};
