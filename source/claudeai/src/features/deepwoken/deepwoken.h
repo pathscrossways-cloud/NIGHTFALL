@@ -33,7 +33,9 @@ namespace deepwoken
 		rbx::instance_t instance{};
 		std::string name{};
 		math::vector3 position{};
+		math::vector3 facing{};
 		box_t bounds{};
+		bool facing_valid{ false };
 		float distance{ 0.f };
 		float health{ 0.f };
 		float max_health{ 0.f };

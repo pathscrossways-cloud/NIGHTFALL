@@ -111,6 +111,25 @@ SECURITY_NOTES.md             threat model / safe-mode notes
 | Panic (disable everything) | `END` |
 | Skip startup splash | `ESC` / left click |
 
+## Deepwoken combat automation
+
+The **Combat** tab now includes the externally feasible parts of the Mira
+automation set. Every one of them only sends keyboard/mouse input — there is no
+hook, no Lua and no remote call:
+
+| Feature | What it does externally |
+| --- | --- |
+| Auto Feint | Starts a swing, then cancels it with M2 to bait a parry. |
+| Auto Assassination | Taps Execute (`B`) while standing behind a target, with an optional behind-only check. |
+| Auto Uppercut | Jumps and attacks to perform an air uppercut; can trigger on the crouch key. |
+| Auto Air Counter | Right-clicks when a projectile/attack cue appears; midair-only by default. |
+| Roll Cancel | Taps M1 shortly after the dodge key to cut the roll recovery. |
+
+Each has its own range, delay and cooldown sliders. Because NIGHTFALL is
+external, intent-based Mira behaviour (server-side attack reads, feint cue
+prediction) is approximated with proximity, facing and cue detection rather than
+copied verbatim.
+
 ## Notes
 
 - Offsets must match the running Roblox client. The updater handles this.

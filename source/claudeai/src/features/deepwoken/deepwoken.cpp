@@ -14,6 +14,7 @@
 #include <memory/memory.h>
 #include <Offsets/Offsets.hpp>
 #include <menu/menu.h>
+#include <menu/keybind/keybind.h>
 
 #include <algorithm>
 #include <atomic>
@@ -148,6 +149,48 @@ namespace
 		input.mi.dwFlags = MOUSEEVENTF_LEFTUP;
 		SendInput(1, &input, sizeof(INPUT));
 		g_left_down = false;
+	}
+
+	bool g_right_down = false;
+
+	void mouse_right_down()
+	{
+		if (g_right_down)
+			return;
+
+		INPUT input{};
+		input.type = INPUT_MOUSE;
+		input.mi.dwFlags = MOUSEEVENTF_RIGHTDOWN;
+		SendInput(1, &input, sizeof(INPUT));
+		g_right_down = true;
+	}
+
+	void mouse_right_up()
+	{
+		if (!g_right_down)
+			return;
+
+		INPUT input{};
+		input.type = INPUT_MOUSE;
+		input.mi.dwFlags = MOUSEEVENTF_RIGHTUP;
+		SendInput(1, &input, sizeof(INPUT));
+		g_right_down = false;
+	}
+
+	void click_right(int hold_ms = 18)
+	{
+		INPUT input{};
+		input.type = INPUT_MOUSE;
+		input.mi.dwFlags = MOUSEEVENTF_RIGHTDOWN;
+		SendInput(1, &input, sizeof(INPUT));
+
+		const int actual_hold = settings::deepwoken::legit_mode
+			? random_int(35, 85)
+			: hold_ms;
+		sleep_ms(actual_hold);
+
+		input.mi.dwFlags = MOUSEEVENTF_RIGHTUP;
+		SendInput(1, &input, sizeof(INPUT));
 	}
 
 	void move_mouse_relative(int dx, int dy)
@@ -473,6 +516,28 @@ namespace
 		return 0;
 	}
 
+	// Roblox Enum.HumanoidStateType: Jumping = 3, Freefall = 5.
+	bool local_humanoid_state(std::uint16_t& state)
+	{
+		if (!game::local_character.address)
+			return false;
+
+		const rbx::instance_t humanoid = game::local_character.find_first_child("Humanoid");
+		if (!humanoid.address)
+			return false;
+
+		state = rbx::humanoid_t{ humanoid.address }.get_state();
+		return state < 64;
+	}
+
+	bool local_airborne()
+	{
+		std::uint16_t state = 0;
+		if (!local_humanoid_state(state))
+			return false;
+		return state == 3 || state == 5;
+	}
+
 	void write_velocity_zero(std::uintptr_t primitive)
 	{
 		if (!primitive)
@@ -630,6 +695,33 @@ namespace
 
 		const float dot = (direction.x * forward.x + direction.z * forward.z) / length;
 		return dot >= min_dot;
+	}
+
+	// True when the local player is standing behind the entity, judged by the
+	// entity's root-part rotation. Used by auto-assassination.
+	bool behind_entity(const math::vector3& local, const deepwoken::entity_t& entity)
+	{
+		if (!entity.facing_valid)
+			return false;
+
+		math::vector3 facing = entity.facing;
+		facing.y = 0.f;
+		const float facing_length = facing.length();
+		if (facing_length < 0.001f)
+			return false;
+
+		math::vector3 direction{
+			local.x - entity.position.x,
+			0.f,
+			local.z - entity.position.z
+		};
+		const float length = direction.length();
+		if (length < 0.001f)
+			return false;
+
+		const float dot = (direction.x * facing.x + direction.z * facing.z)
+			/ (length * facing_length);
+		return dot < -0.35f;
 	}
 
 	// -----------------------------------------------------------------
@@ -954,6 +1046,22 @@ namespace
 	std::uint64_t g_last_bring = 0;
 	std::uint64_t g_next_loot_try = 0;
 
+	// Mira combat ports.
+	std::uint64_t g_last_feint = 0;
+	std::uint64_t g_last_assassinate = 0;
+	std::uint64_t g_last_uppercut = 0;
+	std::uint64_t g_last_air_counter = 0;
+	std::uint64_t g_roll_cancel_at = 0;
+	bool g_roll_key_prev = false;
+	bool g_uppercut_key_prev = false;
+
+	struct pending_click_t
+	{
+		bool right{ false };
+		std::uint64_t due{ 0 };
+	};
+	std::vector<pending_click_t> g_pending_clicks{};
+
 	std::unordered_map<std::uint64_t, std::uint64_t> g_loot_cooldown{};
 
 	struct interact_state_t
@@ -976,6 +1084,22 @@ namespace
 			}
 		}
 		g_pending.push_back({ vk, due });
+	}
+
+	void queue_click(bool right, int delay_ms)
+	{
+		const std::uint64_t due = now_ms() + static_cast<std::uint64_t>((std::max)(0, delay_ms));
+		for (pending_click_t& pending : g_pending_clicks)
+		{
+			if (pending.right == right)
+			{
+				pending.due = due;
+				return;
+			}
+		}
+		if (g_pending_clicks.size() >= 8)
+			g_pending_clicks.erase(g_pending_clicks.begin());
+		g_pending_clicks.push_back({ right, due });
 	}
 
 	bool is_cue_name(const std::string& lower_name)
@@ -1012,7 +1136,8 @@ namespace
 	{
 		if (!settings::deepwoken::cue_reactions)
 			return;
-		if (!settings::deepwoken::auto_parry && !settings::deepwoken::auto_dodge)
+		if (!settings::deepwoken::auto_parry && !settings::deepwoken::auto_dodge
+			&& !settings::deepwoken::auto_air_counter)
 			return;
 
 		const std::string lower_name = lower_copy(name);
@@ -1022,6 +1147,41 @@ namespace
 			const float distance = position.distance(s.local_position);
 			if (distance > settings::deepwoken::combat_range)
 				return;
+		}
+
+		// Air counter: M2 deflects projectiles while airborne. This is a
+		// projectile-only reaction so it never competes with parry/dodge.
+		if (settings::deepwoken::auto_air_counter)
+		{
+			static const char* kProjectileTokens[] = {
+				"arrow", "bolt", "projectile", "bullet", "musket", "gunshot",
+				"shot", "thrown", "dart", "javelin"
+			};
+
+			bool projectile = false;
+			for (const char* token : kProjectileTokens)
+			{
+				if (lower_name.find(token) != std::string::npos)
+				{
+					projectile = true;
+					break;
+				}
+			}
+
+			if (projectile
+				&& (settings::deepwoken::air_counter_on_ground || local_airborne()))
+			{
+				const std::uint64_t now = now_ms();
+				if (now - g_last_air_counter >= static_cast<std::uint64_t>(
+					(std::max)(120, settings::deepwoken::air_counter_cooldown_ms)))
+				{
+					const int jitter = settings::deepwoken::legit_mode
+						? random_int(0, 40)
+						: 0;
+					queue_click(true, settings::deepwoken::air_counter_delay_ms + jitter);
+					g_last_air_counter = now;
+				}
+			}
 		}
 
 		// Deliberate human error. Perfect cue coverage is the strongest
@@ -1237,7 +1397,140 @@ namespace
 		if (!allowed)
 		{
 			mouse_left_up();
+			mouse_right_up();
+			g_pending_clicks.clear();
+			g_roll_key_prev = (GetAsyncKeyState(settings::deepwoken::roll_key) & 0x8000) != 0;
+			g_uppercut_key_prev = (GetAsyncKeyState(settings::deepwoken::uppercut_key) & 0x8000) != 0;
 			return;
+		}
+
+		// Delayed clicks queued by cue reactions (air counter / uppercut / feint).
+		for (auto it = g_pending_clicks.begin(); it != g_pending_clicks.end();)
+		{
+			if (now >= it->due)
+			{
+				if (it->right)
+					click_right(16);
+				else
+					click_left(14);
+				it = g_pending_clicks.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+
+		// --- roll cancel ------------------------------------------------
+		if (settings::deepwoken::roll_cancel)
+		{
+			const int roll_key = settings::deepwoken::roll_key;
+			const bool down = roll_key > 0 && (GetAsyncKeyState(roll_key) & 0x8000) != 0;
+			if (down && !g_roll_key_prev)
+			{
+				const int delay = settings::deepwoken::legit_mode
+					? settings::deepwoken::roll_cancel_delay_ms + random_int(-20, 45)
+					: settings::deepwoken::roll_cancel_delay_ms;
+				g_roll_cancel_at = now + static_cast<std::uint64_t>((std::max)(50, delay));
+			}
+			g_roll_key_prev = down;
+
+			if (g_roll_cancel_at && now >= g_roll_cancel_at)
+			{
+				click_left(14);
+				g_roll_cancel_at = 0;
+			}
+		}
+		else
+		{
+			g_roll_cancel_at = 0;
+		}
+
+		// --- auto uppercut ----------------------------------------------
+		bool uppercut_pressed = false;
+		if (settings::deepwoken::auto_uppercut && settings::deepwoken::uppercut_on_crouch)
+		{
+			const int key = settings::deepwoken::uppercut_key;
+			const bool down = key > 0 && (GetAsyncKeyState(key) & 0x8000) != 0;
+			uppercut_pressed = down && !g_uppercut_key_prev;
+			g_uppercut_key_prev = down;
+		}
+
+		if (settings::deepwoken::auto_uppercut
+			&& now - g_last_uppercut >= static_cast<std::uint64_t>(
+				(std::max)(400, settings::deepwoken::uppercut_cooldown_ms)))
+		{
+			const bool trigger = settings::deepwoken::uppercut_on_crouch
+				? uppercut_pressed
+				: true;
+
+			if (trigger)
+			{
+				float uppercut_distance = -1.f;
+				deepwoken::entity_t* uppercut_target = nearest_mob(
+					s, settings::deepwoken::uppercut_range, uppercut_distance);
+
+				const bool target_ok = uppercut_target && uppercut_distance >= 0.f
+					&& (!s.local_valid
+						|| facing_target(s.local_position, uppercut_target->position, 0.2f));
+
+				if (target_ok)
+				{
+					tap_vk(VK_SPACE, 16);
+					queue_click(false, settings::deepwoken::uppercut_delay_ms);
+					g_last_uppercut = now;
+				}
+			}
+		}
+
+		// --- auto assassination ----------------------------------------
+		if (settings::deepwoken::auto_assassinate && s.local_valid
+			&& now - g_last_assassinate >= static_cast<std::uint64_t>(
+				(std::max)(800, settings::deepwoken::assassinate_cooldown_ms)))
+		{
+			const deepwoken::entity_t* victim = nullptr;
+			float best_distance = settings::deepwoken::assassinate_range;
+
+			for (const deepwoken::entity_t& mob : s.mobs)
+			{
+				if (!mob.has_humanoid || mob.health <= 0.f)
+					continue;
+				if (mob.distance <= 0.1f || mob.distance > settings::deepwoken::assassinate_range)
+					continue;
+				if (!facing_target(s.local_position, mob.position, 0.2f))
+					continue;
+				if (settings::deepwoken::assassinate_require_behind
+					&& !behind_entity(s.local_position, mob))
+					continue;
+
+				if (!victim || mob.distance < best_distance)
+				{
+					victim = &mob;
+					best_distance = mob.distance;
+				}
+			}
+
+			if (victim)
+			{
+				tap_vk(settings::deepwoken::assassinate_key, 20);
+				g_last_assassinate = now;
+			}
+		}
+
+		// --- proximity air counter (midair or opted-in on ground) ------
+		if (settings::deepwoken::auto_air_counter
+			&& (settings::deepwoken::air_counter_on_ground || local_airborne())
+			&& now - g_last_air_counter >= static_cast<std::uint64_t>(
+				(std::max)(120, settings::deepwoken::air_counter_cooldown_ms)))
+		{
+			float counter_distance = -1.f;
+			deepwoken::entity_t* counter_target = nearest_mob(
+				s, settings::deepwoken::air_counter_range, counter_distance);
+			if (counter_target && counter_distance >= 0.f)
+			{
+				click_right(14);
+				g_last_air_counter = now;
+			}
 		}
 
 		float nearest_distance = -1.f;
@@ -1305,7 +1598,26 @@ namespace
 
 			if (attack_target && attack_distance >= 0.f && attack_facing && !pause_attack)
 			{
-				if (settings::deepwoken::m1_hold)
+				// Auto Feint: start a swing and cancel it with M2, baiting a
+				// parry without committing to the attack. External version of
+				// Mira's reactive feint (we cannot read the enemy's intent).
+				const bool do_feint = settings::deepwoken::auto_feint
+					&& now - g_last_feint >= static_cast<std::uint64_t>(
+						(std::max)(400, settings::deepwoken::feint_cooldown_ms))
+					&& random_int(0, 99) < std::clamp(settings::deepwoken::feint_chance_percent, 0, 100);
+
+				if (do_feint)
+				{
+					mouse_left_up();
+					click_left(14);
+					const int delay = settings::deepwoken::legit_mode
+						? settings::deepwoken::feint_delay_ms + random_int(-15, 30)
+						: settings::deepwoken::feint_delay_ms;
+					queue_click(true, delay);
+					g_last_feint = now;
+					g_last_attack = now;
+				}
+				else if (settings::deepwoken::m1_hold)
 				{
 					// M1-hold with short, randomized releases. Endless perfectly
 					// continuous M1 is both unnatural and easy to spot.
@@ -1465,6 +1777,15 @@ namespace
 				entity.instance = child;
 				entity.name = display_name_from(raw_name);
 				entity.position = primitive.position;
+
+				const math::matrix3 rotation = memory->read<math::matrix3>(
+					primitive.primitive + Offsets::Primitive::Rotation);
+				entity.facing = rotation.forward();
+				const float facing_length = entity.facing.length();
+				entity.facing_valid = std::isfinite(entity.facing.x)
+					&& std::isfinite(entity.facing.y)
+					&& std::isfinite(entity.facing.z)
+					&& facing_length > 0.001f && facing_length < 2.0f;
 				if (settings::deepwoken::esp_mobs || settings::deepwoken::esp_skeleton)
 					entity.bounds = compute_bounds(child, 2);
 				if (settings::deepwoken::esp_skeleton)
@@ -2028,6 +2349,63 @@ namespace deepwoken
 				ImAdd::CheckBox("Roll If Behind", &settings::deepwoken::roll_behind);
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("Dodges when an attacker is behind you within combat range.");
+
+				ImGui::Spacing();
+				ImGui::TextDisabled("Mira combat automation (external input only)");
+
+				ImAdd::CheckBox("Auto Feint", &settings::deepwoken::auto_feint);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Starts a swing and cancels it with M2 to bait a parry.");
+				if (settings::deepwoken::auto_feint)
+				{
+					ImAdd::SliderInt("Feint Chance", &settings::deepwoken::feint_chance_percent, 1, 100, "%d%%");
+					ImAdd::SliderInt("Feint Delay", &settings::deepwoken::feint_delay_ms, 40, 260, "%d ms");
+					ImAdd::SliderInt("Feint Cooldown", &settings::deepwoken::feint_cooldown_ms, 400, 8000, "%d ms");
+				}
+
+				ImAdd::CheckBox("Auto Assassination", &settings::deepwoken::auto_assassinate);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Taps Execute (B) when standing behind a target. External version cannot verify unawareness.");
+				if (settings::deepwoken::auto_assassinate)
+				{
+					ImAdd::SliderFloat("Assassinate Range", &settings::deepwoken::assassinate_range, 3.f, 30.f, "%.1f");
+					ImAdd::CheckBox("Require Behind", &settings::deepwoken::assassinate_require_behind);
+					ImAdd::SliderInt("Assassinate Cooldown", &settings::deepwoken::assassinate_cooldown_ms, 1000, 15000, "%d ms");
+					keybind::keybind_selector("Execute Key", &settings::deepwoken::assassinate_key);
+				}
+
+				ImAdd::CheckBox("Auto Uppercut", &settings::deepwoken::auto_uppercut);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Jumps and attacks to perform an air uppercut.");
+				if (settings::deepwoken::auto_uppercut)
+				{
+					ImAdd::CheckBox("Only On Crouch", &settings::deepwoken::uppercut_on_crouch);
+					if (settings::deepwoken::uppercut_on_crouch)
+						keybind::keybind_selector("Crouch Key", &settings::deepwoken::uppercut_key);
+					ImAdd::SliderFloat("Uppercut Range", &settings::deepwoken::uppercut_range, 3.f, 40.f, "%.1f");
+					ImAdd::SliderInt("Uppercut Delay", &settings::deepwoken::uppercut_delay_ms, 20, 400, "%d ms");
+					ImAdd::SliderInt("Uppercut Cooldown", &settings::deepwoken::uppercut_cooldown_ms, 500, 10000, "%d ms");
+				}
+
+				ImAdd::CheckBox("Auto Air Counter", &settings::deepwoken::auto_air_counter);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Right-clicks when a projectile/attack cue is detected. Works midair by default.");
+				if (settings::deepwoken::auto_air_counter)
+				{
+					ImAdd::CheckBox("Air Counter On Ground", &settings::deepwoken::air_counter_on_ground);
+					ImAdd::SliderFloat("Air Counter Range", &settings::deepwoken::air_counter_range, 5.f, 80.f, "%.0f");
+					ImAdd::SliderInt("Air Counter Delay", &settings::deepwoken::air_counter_delay_ms, 0, 400, "%d ms");
+					ImAdd::SliderInt("Air Counter Cooldown", &settings::deepwoken::air_counter_cooldown_ms, 150, 4000, "%d ms");
+				}
+
+				ImAdd::CheckBox("Roll Cancel", &settings::deepwoken::roll_cancel);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Taps M1 shortly after a dodge to cancel the roll recovery.");
+				if (settings::deepwoken::roll_cancel)
+				{
+					ImAdd::SliderInt("Roll Cancel Delay", &settings::deepwoken::roll_cancel_delay_ms, 40, 600, "%d ms");
+					keybind::keybind_selector("Roll Key", &settings::deepwoken::roll_key);
+				}
 
 				ImGui::Spacing();
 				ImGui::TextDisabled("Cue delays use the reference timings:");

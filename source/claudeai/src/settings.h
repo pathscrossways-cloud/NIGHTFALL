@@ -418,6 +418,37 @@ namespace settings
 		inline int  vent_cooldown_ms{ 8000 };
 		inline bool roll_behind{ false };        // dodge when something is attacking from behind
 
+		// --- Mira combat automation (external, input only) --------------
+		// Each of these is a best-effort external approximation of Mira's
+		// internal hooks. They only ever send keyboard/mouse input.
+		inline bool auto_feint{ false };         // cancel our own swing with M2 to bait a parry
+		inline int  feint_chance_percent{ 30 };
+		inline int  feint_delay_ms{ 95 };
+		inline int  feint_cooldown_ms{ 1600 };
+
+		inline bool auto_assassinate{ false };   // tap Execute when standing behind a target
+		inline int  assassinate_key{ 'B' };
+		inline float assassinate_range{ 9.0f };
+		inline bool assassinate_require_behind{ true };
+		inline int  assassinate_cooldown_ms{ 4000 };
+
+		inline bool auto_uppercut{ false };      // jump + M1 for an air uppercut
+		inline bool uppercut_on_crouch{ true };  // trigger on the crouch key instead of automatically
+		inline int  uppercut_key{ VK_CONTROL };
+		inline float uppercut_range{ 14.0f };
+		inline int  uppercut_delay_ms{ 120 };
+		inline int  uppercut_cooldown_ms{ 2500 };
+
+		inline bool auto_air_counter{ false };   // M2 when a projectile/attack cue arrives midair
+		inline bool air_counter_on_ground{ false };
+		inline float air_counter_range{ 25.0f };
+		inline int  air_counter_delay_ms{ 80 };
+		inline int  air_counter_cooldown_ms{ 600 };
+
+		inline bool roll_cancel{ false };        // tap M1 after a dodge to cut the roll recovery
+		inline int  roll_cancel_delay_ms{ 180 };
+		inline int  roll_key{ 'Q' };
+
 		// --- world / overlay QoL -----------------------------------------
 		inline bool fullbright{ false };
 		inline float fullbright_brightness{ 3.0f };
