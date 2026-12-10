@@ -239,6 +239,13 @@ namespace
 		return focused();
 	}
 
+	int dodge_key()
+	{
+		return settings::deepwoken::roll_key > 0
+			? settings::deepwoken::roll_key
+			: VK_SPACE;
+	}
+
 	// -----------------------------------------------------------------
 	// workspace helpers
 	// -----------------------------------------------------------------
@@ -894,6 +901,8 @@ namespace
 		move_mouse_relative(dx, dy);
 	}
 
+	std::uint64_t g_roll_cancel_at = 0;
+
 	void defense_tick(deepwoken::snapshot_t& s)
 	{
 		if (!input_allowed() || !s.local_valid)
@@ -939,8 +948,15 @@ namespace
 				const float dot = (direction.x * forward.x + direction.z * forward.z) / length;
 				if (dot < -0.25f)
 				{
-					tap_vk(VK_SPACE, 16);
+					tap_vk(dodge_key(), 16);
 					last_roll = now;
+					if (settings::deepwoken::roll_cancel)
+					{
+						const int delay = settings::deepwoken::legit_mode
+							? settings::deepwoken::roll_cancel_delay_ms + random_int(-20, 45)
+							: settings::deepwoken::roll_cancel_delay_ms;
+						g_roll_cancel_at = now + static_cast<std::uint64_t>((std::max)(50, delay));
+					}
 					break;
 				}
 			}
@@ -1051,7 +1067,6 @@ namespace
 	std::uint64_t g_last_assassinate = 0;
 	std::uint64_t g_last_uppercut = 0;
 	std::uint64_t g_last_air_counter = 0;
-	std::uint64_t g_roll_cancel_at = 0;
 	bool g_roll_key_prev = false;
 	bool g_uppercut_key_prev = false;
 
@@ -1216,7 +1231,7 @@ namespace
 			{
 				// The reference script waits ~0.585 s for HitTendril before dodging.
 				const int delay = settings::deepwoken::legit_mode ? (560 + jitter) : 585;
-				queue_action(VK_SPACE, delay);
+				queue_action(dodge_key(), delay);
 			}
 			return;
 		}
@@ -1236,7 +1251,7 @@ namespace
 			queue_action('F', settings::deepwoken::parry_delay_ms + jitter);
 
 		if (settings::deepwoken::auto_dodge && random_int(0, 3) == 0)
-			queue_action(VK_SPACE, settings::deepwoken::dodge_delay_ms + jitter);
+			queue_action(dodge_key(), settings::deepwoken::dodge_delay_ms + jitter);
 	}
 
 	void process_live_cues(const deepwoken::snapshot_t& s, const std::vector<rbx::instance_t>& live_children)
@@ -1569,8 +1584,17 @@ namespace
 				tap_vk(it->vk, 16);
 				if (it->vk == 'F')
 					g_last_parry = now;
-				else if (it->vk == VK_SPACE)
+				else if (it->vk == dodge_key())
+				{
 					g_last_dodge = now;
+					if (settings::deepwoken::roll_cancel)
+					{
+						const int delay = settings::deepwoken::legit_mode
+							? settings::deepwoken::roll_cancel_delay_ms + random_int(-20, 45)
+							: settings::deepwoken::roll_cancel_delay_ms;
+						g_roll_cancel_at = now + static_cast<std::uint64_t>((std::max)(50, delay));
+					}
+				}
 
 				it = g_pending.erase(it);
 			}
@@ -2310,7 +2334,10 @@ namespace deepwoken
 
 				ImAdd::CheckBox("Auto Dodge", &settings::deepwoken::auto_dodge);
 				if (settings::deepwoken::auto_dodge)
+				{
 					ImAdd::SliderInt("Dodge Delay", &settings::deepwoken::dodge_delay_ms, 0, 800, "%d ms");
+					keybind::keybind_selector("Dodge Key", &settings::deepwoken::roll_key);
+				}
 
 				ImAdd::CheckBox("Cue Reactions", &settings::deepwoken::cue_reactions);
 				ImGui::SameLine();
@@ -2417,7 +2444,6 @@ namespace deepwoken
 				if (settings::deepwoken::roll_cancel)
 				{
 					ImAdd::SliderInt("Roll Cancel Delay", &settings::deepwoken::roll_cancel_delay_ms, 40, 600, "%d ms");
-					keybind::keybind_selector("Roll Key", &settings::deepwoken::roll_key);
 				}
 
 				ImGui::Spacing();

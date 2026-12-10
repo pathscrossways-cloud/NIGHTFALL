@@ -22,7 +22,7 @@ namespace update_config
     // Bumped by tools/release.ps1 (and by CI) on every release. The running
     // build compares this against version.json["latest"] to decide whether it
     // should replace itself.
-    inline constexpr const char* kAppVersion = "1.7.1";
+    inline constexpr const char* kAppVersion = "1.7.2";
 
     inline std::string RawBase()
     {
