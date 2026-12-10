@@ -18,12 +18,17 @@ version-2c6fd5e09aaf4cfa/offsets.json     pinned to the running client
 
 ## Current pin
 
-`version-2c6fd5e09aaf4cfa` (client `0.748.0`) — 394 offsets, dumped 17/11/2026
-with RbxDumperV2 2.2.5. This is the last third-party dump and stays as the base
-layout; the always-on daemon replaces it with a locally validated dump the first
-time a character is in a world on a newer client. `Offsets.hpp` is generated
-from this dump and matches it one-for-one, so the defaults are safe even if
-`offsets.json` is missing.
+`version-70bb79661b974de9` (client `0.750.0`) — produced by the local dumper on
+10/12/2026 with 16/16 live checks passing (character, camera, humanoid,
+primitive, view-projection). During that dump the daemon auto-rebased two
+fields that had moved: `Workspace.CurrentCamera 0x4A0 -> 0x4B0` and
+`Player.ModelInstance 0x2A0 -> 0x2D0`.
+
+The previous pin, `version-2c6fd5e09aaf4cfa` (client `0.748.0`), is the last
+third-party dump and stays as the base layout. `Offsets.hpp` is generated from
+that older dump, so its inline defaults are stale for 0.750; the daemon dump is
+what clients actually load, and `cache.cpp` heals the two volatile fields at
+runtime if the dump is unavailable.
 
 Refresh it with:
 
@@ -86,6 +91,14 @@ keeps the previous dump in every failure case.
 If a property offset fails validation the tool refuses to write unless
 `-Force` is passed; that is the signal that this layout needs the targeted
 search in `tools/offsetdumper/main.cpp` extended, not a blind relabel.
+
+Two class fields move often enough that they are healed automatically instead
+of being treated as hard failures: `Workspace.CurrentCamera` and
+`Player.ModelInstance`. Both are found structurally (the camera child of
+Workspace / the character Model in Workspace named after the local player) and
+the slot in the owning object that points at them is adopted; the healed value
+is written back to the dump. `cache.cpp` performs the same healing at runtime,
+so an out-of-date `offsets.json` still works for those two fields.
 
 ## Always-on daemon
 
