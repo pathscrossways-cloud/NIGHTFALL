@@ -863,7 +863,7 @@ namespace
 		static float original_brightness = 0.f;
 		static math::vector3 original_ambient{};
 		static math::vector3 original_outdoor{};
-		static float original_fov = 70.f;
+		static float original_fov = 1.22173f; // 70 degrees, stored in radians
 
 		const std::uint64_t now = now_ms();
 		if (now < next_run)
@@ -909,14 +909,16 @@ namespace
 			{
 				if (!fov_applied)
 				{
+					// The engine stores Camera.FieldOfView in radians.
 					original_fov = memory->read<float>(game::camera + Offsets::Camera::FieldOfView);
-					if (!std::isfinite(original_fov) || original_fov < 1.f || original_fov > 179.f)
-						original_fov = 70.f;
+					if (!std::isfinite(original_fov) || original_fov < 0.2f || original_fov > 3.2f)
+						original_fov = 1.22173f; // 70 degrees
 					fov_applied = true;
 				}
 
+				constexpr float kDegToRad = 0.017453292519943295f;
 				memory->write<float>(game::camera + Offsets::Camera::FieldOfView,
-					std::clamp(settings::deepwoken::fov_value, 20.f, 120.f));
+					std::clamp(settings::deepwoken::fov_value, 20.f, 120.f) * kDegToRad);
 			}
 			else if (fov_applied)
 			{

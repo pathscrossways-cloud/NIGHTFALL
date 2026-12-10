@@ -1,5 +1,5 @@
 {
-    "latest":  "1.6.0",
+    "latest":  "1.6.1",
     "asset":  "",
     "notes":  "Deepwoken: aim assist, break guard, auto vent, roll-if-behind, skeleton/tracer ESP, fullbright and FOV override. Repo now carries the full v1.4.0 feature set plus the newer 1.5/1.6 work."
 }
