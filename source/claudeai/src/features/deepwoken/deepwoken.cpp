@@ -1936,10 +1936,17 @@ namespace
 			&& !settings::deepwoken::auto_farm
 			&& !settings::deepwoken::auto_loot
 			&& !settings::deepwoken::auto_campfire
-			&& !settings::deepwoken::bring_mobs)
+			&& !settings::deepwoken::bring_mobs
+			&& !settings::deepwoken::auto_feint
+			&& !settings::deepwoken::auto_assassinate
+			&& !settings::deepwoken::auto_uppercut
+			&& !settings::deepwoken::auto_air_counter
+			&& !settings::deepwoken::roll_cancel)
 		{
 			g_pending.clear();
+			g_pending_clicks.clear();
 			mouse_left_up();
+			mouse_right_up();
 			return;
 		}
 
@@ -1950,14 +1957,18 @@ namespace
 			&& (s.local_health / s.local_max_health) * 100.f <= settings::deepwoken::panic_health)
 		{
 			g_pending.clear();
+			g_pending_clicks.clear();
 			mouse_left_up();
+			mouse_right_up();
 			return;
 		}
 
 		if (!input_allowed())
 		{
 			g_pending.clear();
+			g_pending_clicks.clear();
 			mouse_left_up();
+			mouse_right_up();
 			return;
 		}
 
@@ -2185,6 +2196,8 @@ namespace deepwoken
 			if (!active())
 			{
 				mouse_left_up();
+				mouse_right_up();
+				g_pending_clicks.clear();
 				sleep_ms(750);
 				continue;
 			}
