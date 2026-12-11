@@ -781,6 +781,41 @@ namespace
         return text.substr(pos, end - pos);
     }
 
+    // Best-effort extraction of an Animation's asset id. Builds store it either
+    // inline as a std::string, behind a pointer, or as raw content further into
+    // the object, so try each representation.
+    std::string animation_asset_id(uint64_t animation, const offsets_t& o)
+    {
+        if (!is_ptr(animation))
+            return {};
+
+        static const std::string marker = "rbxassetid://";
+        auto clean = [&](std::string s) -> std::string
+        {
+            if (s.find(marker) == std::string::npos)
+                return {};
+            const std::size_t pos = s.find(marker);
+            std::size_t end = pos + marker.size();
+            while (end < s.size() && std::isdigit(static_cast<unsigned char>(s[end])))
+                ++end;
+            return s.substr(pos, end - pos);
+        };
+
+        std::string direct = clean(read_std_string(animation + o.anim_id));
+        if (!direct.empty())
+            return direct;
+
+        const uint64_t str_ptr = rdv<uint64_t>(animation + o.anim_id);
+        if (is_ptr(str_ptr))
+        {
+            std::string indirect = clean(read_std_string(str_ptr));
+            if (!indirect.empty())
+                return indirect;
+        }
+
+        return first_asset_id(animation, 0x1000);
+    }
+
 
     struct anim_descriptors_t
     {
@@ -882,7 +917,7 @@ namespace
             const uint64_t animation = rdv<uint64_t>(track + o.anim_track_anim);
             const float time = rdv<float>(track + o.anim_time);
             const float speed = rdv<float>(track + o.anim_speed);
-            const std::string id = first_asset_id(animation, 0x400);
+            const std::string id = animation_asset_id(animation, o);
             std::printf("[refl]   animator+0x%llx -> +0x%llx track 0x%llx t=%.3f speed=%.2f anim 0x%llx id '%s'\n",
                 static_cast<unsigned long long>(off),
                 static_cast<unsigned long long>(inner),
@@ -1745,27 +1780,7 @@ namespace
             std::uint64_t animation = 0;
             if (o.anim_track_anim + 8 <= track_data.size())
                 std::memcpy(&animation, track_data.data() + o.anim_track_anim, 8);
-            if (is_ptr(animation))
-            {
-                std::vector<unsigned char> animation_data;
-                if (read_block(animation, 0x400, animation_data))
-                {
-                    static const std::string marker = "rbxassetid://";
-                    std::string text;
-                    text.reserve(animation_data.size());
-                    for (unsigned char c : animation_data)
-                        text.push_back((c >= 0x20 && c <= 0x7e) ? static_cast<char>(c) : '\n');
-                    const std::size_t pos = text.find(marker);
-                    if (pos != std::string::npos)
-                    {
-                        std::size_t end = pos + marker.size();
-                        while (end < text.size()
-                            && std::isdigit(static_cast<unsigned char>(text[end])))
-                            ++end;
-                        info.id = text.substr(pos, end - pos);
-                    }
-                }
-            }
+            info.id = animation_asset_id(animation, o);
             out.push_back(std::move(info));
         }
         return out;
