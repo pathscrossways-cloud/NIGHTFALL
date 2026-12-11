@@ -1,6 +1,6 @@
 {
   "Discord": "https://offsets.imtheo.lol/discord",
-  "Dumped At": "19:28 10/12/2026",
+  "Dumped At": "19:53 11/12/2026",
   "Dumped With": "nf-offsetdumper",
   "Dumper Version": "1.0",
   "Offsets": {
@@ -17,7 +17,7 @@
       "TimePosition": 192
     },
     "Animator": {
-      "ActiveAnimations": 0
+      "ActiveAnimations": 8
     },
     "Atmosphere": {
       "Color": 160,
