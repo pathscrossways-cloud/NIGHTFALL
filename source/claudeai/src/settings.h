@@ -449,6 +449,11 @@ namespace settings
 		inline int  roll_cancel_delay_ms{ 180 };
 		inline int  roll_key{ 'Q' };
 
+		// Read-only animation telemetry. Writes nearby enemies' currently
+		// playing animation asset ids / playheads to deepwoken-anim.log so
+		// attack animations can be mapped to timing. Sends no input.
+		inline bool anim_debug{ false };
+
 		// --- world / overlay QoL -----------------------------------------
 		inline bool fullbright{ false };
 		inline float fullbright_brightness{ 3.0f };

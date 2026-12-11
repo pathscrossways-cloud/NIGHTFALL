@@ -446,6 +446,7 @@ namespace config
 		write_bool(ss, "roll_cancel", settings::deepwoken::roll_cancel);
 		write_int(ss, "roll_cancel_delay_ms", settings::deepwoken::roll_cancel_delay_ms);
 		write_int(ss, "roll_key", settings::deepwoken::roll_key);
+		write_bool(ss, "anim_debug", settings::deepwoken::anim_debug);
 		ss << "    },\n";
 		ss << "    \"farm\": {\n";
 		write_bool(ss, "auto_farm", settings::deepwoken::auto_farm);
@@ -665,6 +666,7 @@ namespace config
 		settings::deepwoken::roll_cancel = false;
 		settings::deepwoken::roll_cancel_delay_ms = 180;
 		settings::deepwoken::roll_key = 'Q';
+		settings::deepwoken::anim_debug = false;
 		settings::deepwoken::auto_farm = false;
 		settings::deepwoken::farm_teleport = false;
 		settings::deepwoken::farm_range = 140.f;
@@ -989,6 +991,7 @@ namespace config
 			settings::deepwoken::roll_cancel = read_bool(dw_combat_section, "roll_cancel", settings::deepwoken::roll_cancel);
 			settings::deepwoken::roll_cancel_delay_ms = read_int(dw_combat_section, "roll_cancel_delay_ms", settings::deepwoken::roll_cancel_delay_ms);
 			settings::deepwoken::roll_key = read_int(dw_combat_section, "roll_key", settings::deepwoken::roll_key);
+			settings::deepwoken::anim_debug = read_bool(dw_combat_section, "anim_debug", settings::deepwoken::anim_debug);
 		}
 
 		if (!dw_farm_section.empty())

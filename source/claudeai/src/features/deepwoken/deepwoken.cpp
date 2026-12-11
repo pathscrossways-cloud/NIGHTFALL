@@ -89,6 +89,172 @@ namespace
 	}
 
 	// -----------------------------------------------------------------
+	// animation telemetry (read-only; no input, no writes)
+	// -----------------------------------------------------------------
+	struct anim_block_t
+	{
+		unsigned char bytes[0x1000];
+	};
+
+	std::string asset_id_from_block(const anim_block_t& block)
+	{
+		static const std::string marker = "rbxassetid://";
+		std::string text;
+		text.reserve(sizeof(block.bytes));
+		for (unsigned char c : block.bytes)
+			text.push_back((c >= 0x20 && c <= 0x7e) ? static_cast<char>(c) : '\n');
+
+		const std::size_t pos = text.find(marker);
+		if (pos == std::string::npos)
+			return {};
+		std::size_t end = pos + marker.size();
+		while (end < text.size() && std::isdigit(static_cast<unsigned char>(text[end])))
+			++end;
+		return text.substr(pos, end - pos);
+	}
+
+	const std::string& cached_asset_id(std::uint64_t animation)
+	{
+		static std::unordered_map<std::uint64_t, std::string> cache;
+		const auto it = cache.find(animation);
+		if (it != cache.end())
+			return it->second;
+		const anim_block_t block = memory->read<anim_block_t>(animation);
+		return cache.emplace(animation, asset_id_from_block(block)).first->second;
+	}
+
+	struct active_anim_t
+	{
+		std::uint64_t track{ 0 };
+		std::uint64_t animation{ 0 };
+		float time{ 0.f };
+		float speed{ 0.f };
+		std::string id{};
+	};
+
+	// Enumerates the AnimationTrack instances referenced by the Animator's
+	// active-animation container. The container offset is recovered by the
+	// offsets daemon and stored in offsets.json (0 = not recovered yet).
+	std::vector<active_anim_t> read_active_animations(const rbx::instance_t& model)
+	{
+		std::vector<active_anim_t> out;
+		const std::uintptr_t container_off = Offsets::Animator::ActiveAnimations;
+		if (!container_off || !model.address)
+			return out;
+
+		const rbx::instance_t humanoid = model.find_first_child("Humanoid");
+		if (!humanoid.address)
+			return out;
+		const rbx::instance_t animator = humanoid.find_first_child("Animator");
+		if (!animator.address)
+			return out;
+
+		const std::uint64_t holder = memory->read<std::uint64_t>(animator.address + container_off);
+		if (holder < 0x10000)
+			return out;
+
+		const anim_block_t block = memory->read<anim_block_t>(holder);
+		for (std::size_t i = 0; i + 8 <= sizeof(block.bytes); i += 8)
+		{
+			std::uint64_t track = 0;
+			std::memcpy(&track, block.bytes + i, 8);
+			if (track < 0x10000)
+				continue;
+
+			const std::uint64_t animation =
+				memory->read<std::uint64_t>(track + Offsets::AnimationTrack::Animation);
+			if (animation < 0x10000)
+				continue;
+
+			const float t = memory->read<float>(track + Offsets::AnimationTrack::TimePosition);
+			const float s = memory->read<float>(track + Offsets::AnimationTrack::Speed);
+			if (!std::isfinite(t) || t < 0.f || t > 100000.f)
+				continue;
+			if (!std::isfinite(s) || std::fabs(s) > 1000.f)
+				continue;
+
+			if (rbx::instance_t(animation).get_class_name() != "Animation")
+				continue;
+
+			active_anim_t info;
+			info.track = track;
+			info.animation = animation;
+			info.time = t;
+			info.speed = s;
+			info.id = cached_asset_id(animation);
+			out.push_back(std::move(info));
+			if (out.size() >= 8)
+				break;
+		}
+		return out;
+	}
+
+	void animation_tick(const deepwoken::snapshot_t& s)
+	{
+		if (!settings::deepwoken::anim_debug || !Offsets::Animator::ActiveAnimations)
+			return;
+
+		static std::uint64_t last_log = 0;
+		const std::uint64_t now = now_ms();
+		if (now - last_log < 200)
+			return;
+		last_log = now;
+
+		std::vector<const deepwoken::entity_t*> close;
+		for (const deepwoken::entity_t& e : s.mobs)
+		{
+			if (!e.has_humanoid || e.distance <= 0.1f || e.distance > 35.f)
+				continue;
+			close.push_back(&e);
+		}
+		if (close.empty())
+			return;
+		std::sort(close.begin(), close.end(),
+			[](const deepwoken::entity_t* a, const deepwoken::entity_t* b)
+			{ return a->distance < b->distance; });
+		if (close.size() > 4)
+			close.resize(4);
+
+		static std::FILE* file = nullptr;
+		if (!file)
+		{
+			if (fopen_s(&file, "deepwoken-anim.log", "a") != 0)
+				file = nullptr;
+		}
+		if (!file)
+			return;
+
+		static std::unordered_map<std::uint64_t, std::string> last_sig;
+		for (const deepwoken::entity_t* e : close)
+		{
+			const std::vector<active_anim_t> anims = read_active_animations(e->instance);
+			if (anims.empty())
+				continue;
+
+			std::string sig;
+			for (const active_anim_t& a : anims)
+			{
+				sig += a.id.empty() ? "?" : a.id;
+				sig += '@';
+			}
+
+			std::string& previous = last_sig[e->instance.address];
+			if (previous == sig)
+				continue;
+			previous = sig;
+
+			std::fprintf(file, "%llu %-24s d=%.1f hp=%.0f",
+				static_cast<unsigned long long>(now),
+				e->name.c_str(), e->distance, e->health);
+			for (const active_anim_t& a : anims)
+				std::fprintf(file, " | t=%.2f s=%.2f %s",
+					a.time, a.speed, a.id.empty() ? "?" : a.id.c_str());
+			std::fprintf(file, "\n");
+			std::fflush(file);
+		}
+	}
+
+	// -----------------------------------------------------------------
 	// input
 	// -----------------------------------------------------------------
 	void tap_vk(int vk, int hold_ms = 18)
@@ -2265,6 +2431,7 @@ namespace deepwoken
 					automation_tick(working);
 					aim_tick(working);
 					defense_tick(working);
+					animation_tick(working);
 				}
 
 				next_scan = now + random_int(85, 125);
@@ -2365,6 +2532,12 @@ namespace deepwoken
 				ImGui::TextDisabled("(?)");
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("Watches new Workspace.Live effect objects (SpikeStabEff, HitTendril, slashes, casts) and reacts after a timing delay.");
+
+				ImAdd::CheckBox("Animation Telemetry", &settings::deepwoken::anim_debug);
+				ImGui::SameLine();
+				ImGui::TextDisabled("(?)");
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Read-only. Logs nearby enemies' playing animation ids/playheads to deepwoken-anim.log. Sends no input. Needs Animator.ActiveAnimations recovered by the offsets daemon.");
 
 				ImAdd::CheckBox("Auto Attack (M1)", &settings::deepwoken::auto_attack);
 				if (settings::deepwoken::auto_attack)
