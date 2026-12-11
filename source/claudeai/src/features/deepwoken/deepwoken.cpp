@@ -1117,6 +1117,21 @@ namespace
 		g_pending_clicks.push_back({ right, due });
 	}
 
+	bool is_projectile_name(const std::string& lower_name)
+	{
+		static const char* kProjectileTokens[] = {
+			"arrow", "bolt", "projectile", "bullet", "musket", "gunshot",
+			"shot", "thrown", "dart", "javelin"
+		};
+
+		for (const char* token : kProjectileTokens)
+		{
+			if (lower_name.find(token) != std::string::npos)
+				return true;
+		}
+		return false;
+	}
+
 	bool is_cue_name(const std::string& lower_name)
 	{
 		if (lower_name == "spikestabeff" || lower_name == "hittendril")
@@ -1168,20 +1183,7 @@ namespace
 		// projectile-only reaction so it never competes with parry/dodge.
 		if (settings::deepwoken::auto_air_counter)
 		{
-			static const char* kProjectileTokens[] = {
-				"arrow", "bolt", "projectile", "bullet", "musket", "gunshot",
-				"shot", "thrown", "dart", "javelin"
-			};
-
-			bool projectile = false;
-			for (const char* token : kProjectileTokens)
-			{
-				if (lower_name.find(token) != std::string::npos)
-				{
-					projectile = true;
-					break;
-				}
-			}
+			const bool projectile = is_projectile_name(lower_name);
 
 			if (projectile
 				&& (settings::deepwoken::air_counter_on_ground || local_airborne()))
@@ -1281,7 +1283,7 @@ namespace
 				continue;
 
 			const std::string lower_name = lower_copy(name);
-			if (!is_cue_name(lower_name))
+			if (!is_cue_name(lower_name) && !is_projectile_name(lower_name))
 				continue;
 
 			math::vector3 position = s.local_position;
