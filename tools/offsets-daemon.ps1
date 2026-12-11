@@ -128,7 +128,19 @@ try {
                     } catch {}
                 }
 
-                if ($state.last_version -ne $version -and -not $cooldownHit) {
+                $needsRebase = ($state.last_version -ne $version)
+                if (-not $needsRebase) {
+                    # Re-dump when a structurally recovered offset is still unset
+                    # for this version (e.g. the Animator animation container was
+                    # added in this build but not in the stored dump yet).
+                    try {
+                        $current = Get-Content (Join-Path $root "offsets.json") -Raw | ConvertFrom-Json
+                        $anim = $current.Offsets.Animator.ActiveAnimations
+                        if (-not $anim) { $needsRebase = $true }
+                    } catch { $needsRebase = $true }
+                }
+
+                if ($needsRebase -and -not $cooldownHit) {
                     if (-not (Ensure-Dumper)) {
                         Write-Log "cannot build the dumper; will retry"
                     }
@@ -145,16 +157,28 @@ try {
                         $state.last_attempt_version = $version
 
                         if ($code -eq 0 -and (Test-Path $tmp)) {
+                            $animOk = $false
+                            try {
+                                $dumped = Get-Content $tmp -Raw | ConvertFrom-Json
+                                $animOk = ([int]$dumped.Offsets.Animator.ActiveAnimations) -gt 0
+                            } catch {}
                             Copy-Item -LiteralPath $tmp -Destination (Join-Path $root "offsets.json") -Force
                             $pinDir = Join-Path $root $version
                             New-Item -ItemType Directory -Force $pinDir | Out-Null
                             Copy-Item -LiteralPath $tmp -Destination (Join-Path $pinDir "offsets.json") -Force
 
-                            $state.last_version = $version
-                            $state.last_result = "ok"
-                            Save-State $state
-                            Write-Log "installed validated dump for $version"
-                            Push-Dump $version | Out-Null
+                            if ($animOk) {
+                                $state.last_version = $version
+                                $state.last_result = "ok"
+                                Save-State $state
+                                Write-Log "installed validated dump for $version"
+                                Push-Dump $version | Out-Null
+                            }
+                            else {
+                                $state.last_result = "anim-pending"
+                                Save-State $state
+                                Write-Log "${version}: in-game but animation container not recovered yet (retrying)"
+                            }
                         }
                         elseif ($code -eq 6) {
                             $state.last_result = "not-in-game"
