@@ -35,7 +35,9 @@ namespace Offsets {
     }
 
     namespace Animator {
-        inline uintptr_t ActiveAnimations = 0x920;
+        // Structurally recovered by nf-offsetdumper and written to offsets.json.
+        // 0 means "not yet recovered"; readers must treat 0 as no container.
+        inline uintptr_t ActiveAnimations = 0x0;
     }
 
     namespace Atmosphere {
