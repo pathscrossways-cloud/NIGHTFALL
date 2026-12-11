@@ -8,10 +8,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "../../source/claudeai/ext/json/json.hpp"
@@ -92,12 +96,17 @@ namespace
         uint64_t ws_camera = 0x4A0;
         // Humanoid
         uint64_t hum_health = 0, hum_max_health = 0;
+        uint64_t hum_state = 0x8A8, hum_state_id = 0x20;
         // BasePart / Primitive
         uint64_t part_primitive = 0, prim_position = 0, prim_size = 0, prim_owner = 0;
         // VisualEngine
         uint64_t ve_dimensions = 0xB10, ve_view = 0x1B0, ve_render_view = 0xC50, ve_fake_dm = 0xAF0;
         // Camera
         uint64_t cam_position = 0xE4, cam_rotation = 0xC0, cam_fov = 0x128;
+        // Animation
+        uint64_t anim_active = 0x920, anim_track_anim = 0xA0;
+        uint64_t anim_time = 0xC0, anim_speed = 0xBC, anim_playing = 0xA40;
+        uint64_t anim_id = 0xA8;
         // FakeDataModel
         uint64_t fake_real = 0x1F8;
     };
@@ -152,6 +161,8 @@ namespace
         o.ws_camera          = off_ns(root, "Workspace", "CurrentCamera", o.ws_camera);
         o.hum_health         = off_ns(root, "Humanoid", "Health", o.hum_health);
         o.hum_max_health     = off_ns(root, "Humanoid", "MaxHealth", o.hum_max_health);
+        o.hum_state          = off_ns(root, "Humanoid", "HumanoidState", o.hum_state);
+        o.hum_state_id       = off_ns(root, "Humanoid", "HumanoidStateID", o.hum_state_id);
         o.part_primitive     = off_ns(root, "BasePart", "Primitive", o.part_primitive);
         o.prim_position      = off_ns(root, "Primitive", "Position", o.prim_position);
         o.prim_size          = off_ns(root, "Primitive", "Size", o.prim_size);
@@ -163,6 +174,12 @@ namespace
         o.cam_position       = off_ns(root, "Camera", "Position", o.cam_position);
         o.cam_rotation       = off_ns(root, "Camera", "Rotation", o.cam_rotation);
         o.cam_fov            = off_ns(root, "Camera", "FieldOfView", o.cam_fov);
+        o.anim_active        = off_ns(root, "Animator", "ActiveAnimations", o.anim_active);
+        o.anim_track_anim    = off_ns(root, "AnimationTrack", "Animation", o.anim_track_anim);
+        o.anim_time          = off_ns(root, "AnimationTrack", "TimePosition", o.anim_time);
+        o.anim_speed         = off_ns(root, "AnimationTrack", "Speed", o.anim_speed);
+        o.anim_playing       = off_ns(root, "AnimationTrack", "IsPlaying", o.anim_playing);
+        o.anim_id            = off_ns(root, "Misc", "AnimationId", o.anim_id);
         o.fake_real          = off_ns(root, "FakeDataModel", "RealDataModel", o.fake_real);
         return o;
     }
@@ -430,7 +447,577 @@ namespace
         return 0;
     }
 
-    // --------------------------------------------------------------- search
+    // ---------------------------------------------------------------- probe
+    // Read-only world view used while a character is live. It never writes and
+    // never sends input; it only prints what the external SDK can already see.
+    float distance3(const float a[3], const float b[3])
+    {
+        const float dx = a[0] - b[0];
+        const float dy = a[1] - b[1];
+        const float dz = a[2] - b[2];
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    bool instance_position(uint64_t instance, const offsets_t& o, float (&out)[3])
+    {
+        const uint64_t hrp = child_by_name(instance, "HumanoidRootPart", o);
+        const uint64_t primitive = hrp ? rdv<uint64_t>(hrp + o.part_primitive) : 0;
+        if (!is_ptr(primitive))
+            return false;
+        float tmp[3]{};
+        if (!rd(primitive + o.prim_position, tmp))
+            return false;
+        out[0] = tmp[0];
+        out[1] = tmp[1];
+        out[2] = tmp[2];
+        return true;
+    }
+
+    // Works for characters (via HumanoidRootPart) and for loose BaseParts such as
+    // thrown projectiles and destructibles, which carry the primitive themselves.
+    bool instance_position_any(uint64_t instance, const offsets_t& o, float (&out)[3])
+    {
+        if (instance_position(instance, o, out))
+            return true;
+
+        const uint64_t primitive = rdv<uint64_t>(instance + o.part_primitive);
+        if (!is_ptr(primitive))
+            return false;
+        float size[3]{};
+        if (!rd(primitive + o.prim_size, size))
+            return false;
+        if (!std::isfinite(size[0]) || size[0] <= 0.f || size[0] >= 5000.f)
+            return false;
+        float tmp[3]{};
+        if (!rd(primitive + o.prim_position, tmp))
+            return false;
+        out[0] = tmp[0];
+        out[1] = tmp[1];
+        out[2] = tmp[2];
+        return true;
+    }
+
+    void print_position(const char* label, const float p[3])
+    {
+        std::printf("%s%.1f, %.1f, %.1f", label, p[0], p[1], p[2]);
+    }
+
+    void probe_animator(uint64_t character, const char* label, const offsets_t& o)
+    {
+        const uint64_t humanoid = character ? child_by_class(character, "Humanoid", o) : 0;
+        const uint64_t animator = humanoid ? child_by_class(humanoid, "Animator", o) : 0;
+        std::printf("[anim] %-20s humanoid 0x%llx animator 0x%llx\n", label,
+            static_cast<unsigned long long>(humanoid),
+            static_cast<unsigned long long>(animator));
+        if (!animator)
+            return;
+
+        const uint64_t holder = rdv<uint64_t>(animator + o.anim_active);
+        std::printf("[anim]   ActiveAnimations@0x%llx -> 0x%llx\n",
+            static_cast<unsigned long long>(animator + o.anim_active),
+            static_cast<unsigned long long>(holder));
+        if (!is_ptr(holder))
+            return;
+
+        std::printf("[anim]   holder words:");
+        for (int i = 0; i < 12; ++i)
+        {
+            const uint64_t word = rdv<uint64_t>(holder + i * 8);
+            std::printf(" 0x%llx", static_cast<unsigned long long>(word));
+            if (is_ptr(word))
+            {
+                const std::string cls = class_name(word, o);
+                if (!cls.empty())
+                    std::printf("(%s)", cls.c_str());
+            }
+        }
+        std::printf("\n");
+
+        // ActiveAnimations is not a plain vector in this build. Scan the region
+        // for pointers to AnimationTrack / Animation objects instead.
+        int found_tracks = 0;
+        for (uint64_t off = 0; off < 0x400; off += 8)
+        {
+            const uint64_t candidate = rdv<uint64_t>(holder + off);
+            if (!is_ptr(candidate))
+                continue;
+            const std::string cls = class_name(candidate, o);
+            if (cls != "AnimationTrack" && cls != "Animation")
+                continue;
+
+            std::printf("[anim]   +0x%03llx %s 0x%llx",
+                static_cast<unsigned long long>(off), cls.c_str(),
+                static_cast<unsigned long long>(candidate));
+            if (cls == "AnimationTrack")
+            {
+                const uint64_t animation = rdv<uint64_t>(candidate + o.anim_track_anim);
+                const float time = rdv<float>(candidate + o.anim_time);
+                std::printf(" t=%.3f anim 0x%llx", time,
+                    static_cast<unsigned long long>(animation));
+            }
+            std::printf("\n");
+            if (++found_tracks >= 16)
+                break;
+        }
+        if (!found_tracks)
+            std::printf("[anim]   no AnimationTrack pointers in holder region\n");
+
+        const uint64_t start = rdv<uint64_t>(holder);
+        const uint64_t stop = rdv<uint64_t>(holder + 8);
+        std::printf("[anim]   start 0x%llx stop 0x%llx diff 0x%llx\n",
+            static_cast<unsigned long long>(start),
+            static_cast<unsigned long long>(stop),
+            static_cast<unsigned long long>(stop > start ? stop - start : 0));
+
+        if (!is_ptr(start) || !is_ptr(stop) || stop <= start || (stop - start) > 0x4000
+            || ((stop - start) % 8) != 0)
+            return;
+
+        const std::size_t count = static_cast<std::size_t>((stop - start) / 8);
+        for (std::size_t i = 0; i < count && i < 12; ++i)
+        {
+            const uint64_t track = rdv<uint64_t>(start + i * 8);
+            if (!is_ptr(track))
+                continue;
+
+            const uint64_t animation = rdv<uint64_t>(track + o.anim_track_anim);
+            const float time = rdv<float>(track + o.anim_time);
+            const float speed = rdv<float>(track + o.anim_speed);
+            const unsigned char playing = rdv<unsigned char>(track + o.anim_playing);
+
+            std::printf("[anim]   track 0x%llx anim 0x%llx t=%.3f speed=%.2f playing=%u",
+                static_cast<unsigned long long>(track),
+                static_cast<unsigned long long>(animation),
+                time, speed, static_cast<unsigned>(playing));
+
+            if (is_ptr(animation))
+            {
+                std::string id = read_std_string(animation + o.anim_id);
+                if (id.empty())
+                {
+                    const uint64_t str_ptr = rdv<uint64_t>(animation + o.anim_id);
+                    if (is_ptr(str_ptr))
+                        id = read_std_string(str_ptr);
+                }
+                if (!id.empty())
+                    std::printf(" id '%s'", id.c_str());
+            }
+            std::printf("\n");
+        }
+    }
+
+    void probe_world(uint64_t datamodel, uint64_t ws, uint64_t players,
+                     uint64_t local_player, uint64_t model, const offsets_t& o)
+    {
+        if (!ws)
+        {
+            std::printf("[!] probe: no Workspace.\n");
+            return;
+        }
+
+        const uint64_t game_id = rdv<uint64_t>(datamodel + o.dm_game);
+        const uint64_t place_id = rdv<uint64_t>(datamodel + o.dm_place);
+        std::printf("\n=== NIGHTFALL probe ===\n");
+        std::printf("[world] datamodel '%s' game %llu place %llu\n",
+            instance_name(datamodel, o).c_str(),
+            static_cast<unsigned long long>(game_id),
+            static_cast<unsigned long long>(place_id));
+
+        float local_pos[3]{};
+        bool local_pos_ok = false;
+        if (model)
+        {
+            local_pos_ok = instance_position(model, o, local_pos);
+            const uint64_t humanoid = child_by_class(model, "Humanoid", o);
+            float health = 0.f, max_health = 0.f;
+            unsigned state = 0;
+            if (humanoid)
+            {
+                health = rdv<float>(humanoid + o.hum_health);
+                max_health = rdv<float>(humanoid + o.hum_max_health);
+                const uint64_t state_ptr = rdv<uint64_t>(humanoid + o.hum_state);
+                if (is_ptr(state_ptr))
+                    state = rdv<unsigned short>(state_ptr + o.hum_state_id);
+            }
+            std::printf("[local] '%s' hp %.1f/%.1f state %u",
+                instance_name(model, o).c_str(), health, max_health, state);
+            if (local_pos_ok)
+                print_position(" pos ", local_pos);
+            std::printf("\n");
+        }
+        else
+        {
+            std::printf("[local] no character model\n");
+        }
+
+        if (players)
+        {
+            std::printf("[players] %zu\n", children(players, o).size());
+            int shown = 0;
+            for (uint64_t player : children(players, o))
+            {
+                if (!is_ptr(player) || class_name(player, o) != "Player")
+                    continue;
+                const uint64_t user_id = rdv<uint64_t>(player + o.player_userid);
+                uint64_t pmodel = rdv<uint64_t>(player + o.player_model);
+                float pos[3]{};
+                const bool pos_ok = is_ptr(pmodel) && instance_position(pmodel, o, pos);
+                std::printf("  %-24s user %-12llu model 0x%llx",
+                    instance_name(player, o).c_str(),
+                    static_cast<unsigned long long>(user_id),
+                    static_cast<unsigned long long>(pmodel));
+                if (pos_ok)
+                    print_position(" pos ", pos);
+                std::printf("\n");
+                if (++shown >= 40)
+                {
+                    std::printf("  ...\n");
+                    break;
+                }
+            }
+        }
+
+        const std::vector<uint64_t> top = children(ws, o);
+        std::printf("[workspace] %zu top-level children\n", top.size());
+        int shown_top = 0;
+        for (uint64_t child : top)
+        {
+            if (!is_ptr(child))
+                continue;
+            const std::string cls = class_name(child, o);
+            if (cls == "Attachment")
+                continue;
+            std::printf("  %-40s [%s]\n", instance_name(child, o).c_str(), cls.c_str());
+            if (++shown_top >= 400)
+            {
+                std::printf("  ...\n");
+                break;
+            }
+        }
+
+        struct nearby_t
+        {
+            std::string name;
+            std::string cls;
+            float distance = 0.f;
+            float health = 0.f;
+            float max_health = 0.f;
+            bool has_humanoid = false;
+            bool pos_ok = false;
+            float pos[3]{};
+        };
+
+        auto scan_container = [&](const char* name, bool list_effects)
+        {
+            const uint64_t container = child_by_name(ws, name, o);
+            if (!container)
+                return;
+            const std::vector<uint64_t> members = children(container, o);
+            std::vector<nearby_t> entities;
+            std::vector<nearby_t> effects;
+
+            for (uint64_t member : members)
+            {
+                if (!is_ptr(member))
+                    continue;
+
+                nearby_t entry;
+                entry.name = instance_name(member, o);
+                entry.cls = class_name(member, o);
+                entry.pos_ok = instance_position_any(member, o, entry.pos);
+                if (entry.pos_ok && local_pos_ok)
+                    entry.distance = distance3(entry.pos, local_pos);
+
+                const uint64_t humanoid = child_by_class(member, "Humanoid", o);
+                if (humanoid)
+                {
+                    entry.has_humanoid = true;
+                    entry.health = rdv<float>(humanoid + o.hum_health);
+                    entry.max_health = rdv<float>(humanoid + o.hum_max_health);
+                }
+
+                if (entry.has_humanoid)
+                    entities.push_back(std::move(entry));
+                else if (list_effects && !entry.name.empty())
+                    effects.push_back(std::move(entry));
+            }
+
+            std::sort(entities.begin(), entities.end(), [](const nearby_t& a, const nearby_t& b) {
+                return a.distance < b.distance;
+            });
+            std::sort(effects.begin(), effects.end(), [](const nearby_t& a, const nearby_t& b) {
+                return a.distance < b.distance;
+            });
+
+            std::printf("[%s] %zu children: %zu humanoids, %zu other\n",
+                name, members.size(), entities.size(), effects.size());
+
+            int shown_entities = 0;
+            for (const nearby_t& entity : entities)
+            {
+                std::printf("  %-28s %7.1fm hp %.0f/%.0f",
+                    entity.name.c_str(), entity.distance, entity.health, entity.max_health);
+                if (entity.pos_ok)
+                    print_position(" pos ", entity.pos);
+                std::printf("\n");
+                if (++shown_entities >= 25)
+                {
+                    std::printf("  ...\n");
+                    break;
+                }
+            }
+
+            int shown_effects = 0;
+            for (const nearby_t& effect : effects)
+            {
+                std::printf("  other: %-28s [%s] %7.1fm",
+                    effect.name.c_str(), effect.cls.c_str(), effect.distance);
+                if (effect.pos_ok)
+                    print_position(" pos ", effect.pos);
+                std::printf("\n");
+                if (++shown_effects >= 25)
+                {
+                    std::printf("  ...\n");
+                    break;
+                }
+            }
+        };
+
+        scan_container("Live", true);
+        scan_container("Thrown", true);
+        scan_container("Destructibles", true);
+
+        probe_animator(model, "local", o);
+
+        if (local_pos_ok)
+        {
+            uint64_t nearest_mob = 0;
+            float nearest_distance = 1.0e9f;
+            const uint64_t live = child_by_name(ws, "Live", o);
+            for (uint64_t member : children(live, o))
+            {
+                if (!is_ptr(member) || member == model || child_by_class(member, "Humanoid", o) == 0)
+                    continue;
+                float p[3]{};
+                if (!instance_position(member, o, p))
+                    continue;
+                const float d = distance3(p, local_pos);
+                if (d > 0.5f && d < nearest_distance)
+                {
+                    nearest_distance = d;
+                    nearest_mob = member;
+                }
+            }
+            if (nearest_mob)
+                probe_animator(nearest_mob, instance_name(nearest_mob, o).c_str(), o);
+        }
+
+        std::printf("=== probe end ===\n");
+    }
+
+    // ---------------------------------------------------------------- watch
+    bool is_rig_child_name(const std::string& lower)
+    {
+        static const char* kRig[] = {
+            "sanity", "breakmeter", "naturalarmor", "passiveagility", "finger",
+            "righthand", "controllermanager", "head", "right leg", "left hand",
+            "rightlowerarm", "left leg", "stomach", "hull", "uppertorso",
+            "leftlowerarm", "rightlowerleg", "humanoid", "rightupperleg",
+            "right arm", "rightupperarm", "rightfoot", "leftlowerleg",
+            "left arm", "blood", "ether", "water", "bloodpoison", "rootcollider",
+            "leftupperarm", "humanoidrootpart", "torso", "lowertorso",
+            "humanoidrigdescription", "armor", "tempo", "leftfoot", "leftupperleg",
+            "body colors", "shirt", "pants"
+        };
+
+        for (const char* name : kRig)
+        {
+            if (lower == name)
+                return true;
+        }
+
+        return lower.rfind("asset:", 0) == 0;
+    }
+
+    void note_new_children(uint64_t owner, const std::string& owner_name, const offsets_t& o,
+                           std::unordered_map<std::uint64_t, char>& seen_child,
+                           bool initialized, int elapsed)
+    {
+        if (!is_ptr(owner))
+            return;
+
+        for (std::uint64_t child : children(owner, o))
+        {
+            if (!is_ptr(child))
+                continue;
+            if (seen_child.find(child) != seen_child.end())
+                continue;
+            seen_child.emplace(child, 1);
+            if (!initialized)
+                continue;
+
+            std::string name = instance_name(child, o);
+            if (name.empty())
+                continue;
+
+            std::string lower = name;
+            std::transform(lower.begin(), lower.end(), lower.begin(),
+                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (is_rig_child_name(lower))
+                continue;
+
+            const std::string cls = class_name(child, o);
+            float pos[3]{};
+            const bool pos_ok = instance_position_any(child, o, pos);
+            std::printf("[%5ds] CHILD owner '%s' -> '%s' [%s]",
+                elapsed, owner_name.c_str(), name.c_str(), cls.c_str());
+            if (pos_ok)
+                print_position(" pos ", pos);
+            std::printf("\n");
+        }
+    }
+
+    // Read-only sampler used while the user plays. Resolves offsets once, then
+    // polls the Live folder and reports newly created non-character children
+    // (the cue objects Deepwoken replicates during combat) plus local HP.
+    void watch_world(uint64_t datamodel, uint64_t ws, uint64_t players,
+                     uint64_t local_player, const offsets_t& o, int seconds)
+    {
+        if (!ws)
+        {
+            std::printf("[!] watch: no Workspace.\n");
+            return;
+        }
+
+        std::unordered_map<std::uint64_t, char> seen_live;
+        std::unordered_map<std::uint64_t, char> seen_child;
+        const auto started = std::chrono::steady_clock::now();
+        std::uint64_t last_status = 0;
+        bool initialized = false;
+
+        while (true)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            const int elapsed = static_cast<int>(
+                std::chrono::duration_cast<std::chrono::seconds>(now - started).count());
+            if (elapsed >= seconds)
+                break;
+
+            const std::uint64_t live = child_by_name(ws, "Live", o);
+            const std::vector<std::uint64_t> members = live ? children(live, o) : std::vector<std::uint64_t>{};
+
+            for (std::uint64_t member : members)
+            {
+                if (!is_ptr(member))
+                    continue;
+                if (seen_live.find(member) != seen_live.end())
+                    continue;
+                seen_live.emplace(member, 1);
+                if (!initialized)
+                    continue;
+
+                if (child_by_class(member, "Humanoid", o))
+                    continue;
+
+                const std::string name = instance_name(member, o);
+                if (name.empty())
+                    continue;
+                const std::string cls = class_name(member, o);
+                float pos[3]{};
+                const bool pos_ok = instance_position_any(member, o, pos);
+                std::printf("[%5ds] CUE '%s' [%s]", elapsed, name.c_str(), cls.c_str());
+                if (pos_ok)
+                    print_position(" pos ", pos);
+                std::printf("\n");
+            }
+
+            const std::uint64_t model = local_player ? rdv<std::uint64_t>(local_player + o.player_model) : 0;
+            float local_pos[3]{};
+            const bool local_ok = is_ptr(model) && instance_position(model, o, local_pos);
+            float hp = 0.f, max_hp = 0.f;
+            const std::uint64_t humanoid = is_ptr(model) ? child_by_class(model, "Humanoid", o) : 0;
+            if (humanoid)
+            {
+                hp = rdv<float>(humanoid + o.hum_health);
+                max_hp = rdv<float>(humanoid + o.hum_max_health);
+            }
+
+            // Watch our own rig and nearby characters for newly parented attack
+            // effect objects. This is where Deepwoken actually keeps them.
+            if (is_ptr(model))
+                note_new_children(model, instance_name(model, o), o, seen_child, initialized, elapsed);
+
+            if (local_ok)
+            {
+                int watched = 0;
+                for (std::uint64_t member : members)
+                {
+                    if (watched >= 8)
+                        break;
+                    if (!is_ptr(member) || child_by_class(member, "Humanoid", o) == 0)
+                        continue;
+                    float p[3]{};
+                    if (!instance_position(member, o, p))
+                        continue;
+                    if (distance3(p, local_pos) > 40.f)
+                        continue;
+                    note_new_children(member, instance_name(member, o), o, seen_child, initialized, elapsed);
+                    ++watched;
+                }
+            }
+
+            initialized = true;
+
+            const std::uint64_t stamp = static_cast<std::uint64_t>(elapsed);
+            if (stamp != last_status && (stamp % 2) == 0)
+            {
+                last_status = stamp;
+
+                int nearby = 0;
+                float nearest = 1.0e9f;
+                std::string nearest_name;
+                float nearest_hp = 0.f, nearest_max_hp = 0.f;
+                if (local_ok)
+                {
+                    for (std::uint64_t member : members)
+                    {
+                        if (!is_ptr(member) || child_by_class(member, "Humanoid", o) == 0)
+                            continue;
+                        float p[3]{};
+                        if (!instance_position(member, o, p))
+                            continue;
+                        const float d = distance3(p, local_pos);
+                        if (d <= 0.5f)
+                            continue;
+                        if (d < 200.f)
+                            ++nearby;
+                        if (d < nearest)
+                        {
+                            nearest = d;
+                            nearest_name = instance_name(member, o);
+                            const std::uint64_t h = child_by_class(member, "Humanoid", o);
+                            nearest_hp = rdv<float>(h + o.hum_health);
+                            nearest_max_hp = rdv<float>(h + o.hum_max_health);
+                        }
+                    }
+                }
+
+                std::printf("[%5ds] status hp %.0f/%.0f live %zu nearby<200m %d",
+                    elapsed, hp, max_hp, members.size(), nearby);
+                if (!nearest_name.empty())
+                    std::printf(" nearest '%s' %.1fm %.0f/%.0f",
+                        nearest_name.c_str(), nearest, nearest_hp, nearest_max_hp);
+                if (local_ok)
+                    print_position(" pos ", local_pos);
+                std::printf("\n");
+                std::fflush(stdout);
+            }
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+
+        std::printf("[watch] done\n");
+    }
     struct found_anchor
     {
         bool ok = false;
@@ -685,6 +1272,8 @@ int main(int argc, char** argv)
     std::string write_path;
     bool force = false;
     bool allow_menu = false;
+    bool probe = false;
+    int watch_seconds = 0;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -693,15 +1282,21 @@ int main(int argc, char** argv)
         else if (arg == "--write" && i + 1 < argc) { write_path = argv[++i]; }
         else if (arg == "--force") { force = true; }
         else if (arg == "--allow-menu") { allow_menu = true; }
+        else if (arg == "--probe") { probe = true; }
+        else if (arg == "--watch" && i + 1 < argc) { watch_seconds = std::atoi(argv[++i]); }
         else if (arg == "--verbose") { g_verbose = true; }
         else if (arg == "--help" || arg == "-h")
         {
             std::printf(
-                "nf-offsetdumper --offsets <file> [--write <file>] [--force] [--allow-menu] [--verbose]\n"
+                "nf-offsetdumper --offsets <file> [--write <file>] [--force] [--allow-menu] [--probe] [--watch <sec>] [--verbose]\n"
                 "  Attaches to a running Roblox client, locates the FakeDataModel and\n"
                 "  VisualEngine module pointers by validation scan, checks every offset\n"
                 "  against live objects, and can emit a rebased dump for the running\n"
                 "  client version.\n"
+                "  --probe prints the local character, players, Workspace children and\n"
+                "  nearby Live/Thrown/Destructibles entries (read-only).\n"
+                "  --watch <sec> polls the Live folder and reports new cue objects and\n"
+                "  local HP for the given number of seconds (read-only).\n"
                 "  Without --allow-menu the tool refuses to run outside a game.\n");
             return 0;
         }
@@ -986,6 +1581,18 @@ int main(int argc, char** argv)
         (std::to_string(static_cast<int>(dims[0])) + "x" + std::to_string(static_cast<int>(dims[1]))).c_str());
 
     std::printf("\n  %d passed, %d failed\n", pass, fail);
+
+    if (probe)
+    {
+        probe_world(real_datamodel, ws, players, local_player, model, o);
+        return fail == 0 ? 0 : 4;
+    }
+
+    if (watch_seconds > 0)
+    {
+        watch_world(real_datamodel, ws, players, local_player, o, watch_seconds);
+        return fail == 0 ? 0 : 4;
+    }
 
     if (write_path.empty())
     {
