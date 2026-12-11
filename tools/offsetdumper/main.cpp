@@ -1720,6 +1720,17 @@ namespace
             return false;
         };
 
+        // Reuse the persisted offset when it still validates.
+        if (o.anim_active)
+        {
+            const uint64_t holder = rdv<uint64_t>(animator + o.anim_active);
+            if (is_ptr(holder) && !in_module(holder) && holder_has_track(holder))
+            {
+                cached = o.anim_active;
+                return cached;
+            }
+        }
+
         for (uint64_t off = 0; off < 0x1400; off += 8)
         {
             const uint64_t holder = rdv<uint64_t>(animator + off);
