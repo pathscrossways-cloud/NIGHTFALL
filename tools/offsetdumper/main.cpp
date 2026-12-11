@@ -104,7 +104,7 @@ namespace
         // Camera
         uint64_t cam_position = 0xE4, cam_rotation = 0xC0, cam_fov = 0x128;
         // Animation
-        uint64_t anim_active = 0x920, anim_track_anim = 0xA0;
+        uint64_t anim_active = 0x830, anim_track_anim = 0xA0;
         uint64_t anim_time = 0xC0, anim_speed = 0xBC, anim_playing = 0xA40;
         uint64_t anim_id = 0xA8;
         // FakeDataModel
@@ -874,33 +874,45 @@ namespace
             print_ascii_runs(animation, 0x180);
         };
 
-        const uint64_t holder = rdv<uint64_t>(animator + 0x830);
-        std::printf("[refl]   animator+0x830 -> 0x%llx\n",
-            static_cast<unsigned long long>(holder));
-        if (is_ptr(holder))
+        // Locate active AnimationTrack instances by structural scan. For every
+        // pointer-sized field in the Animator, inspect the pointed-to block for
+        // AnimationTrack instances and report the exact field -> block offsets.
+        auto dump_track = [&](uint64_t track, uint64_t off, uint64_t inner)
         {
-            std::printf("[refl]   holder words:");
-            for (int i = 0; i < 8; ++i)
-                std::printf(" 0x%llx",
-                    static_cast<unsigned long long>(rdv<uint64_t>(holder + i * 8)));
-            std::printf("\n");
-            for (uint64_t inner = 0; inner < 0x2000; inner += 8)
-                report(rdv<uint64_t>(holder + inner), "container");
+            const uint64_t animation = rdv<uint64_t>(track + o.anim_track_anim);
+            const float time = rdv<float>(track + o.anim_time);
+            const float speed = rdv<float>(track + o.anim_speed);
+            const std::string id = first_asset_id(animation, 0x400);
+            std::printf("[refl]   animator+0x%llx -> +0x%llx track 0x%llx t=%.3f speed=%.2f anim 0x%llx id '%s'\n",
+                static_cast<unsigned long long>(off),
+                static_cast<unsigned long long>(inner),
+                static_cast<unsigned long long>(track), time, speed,
+                static_cast<unsigned long long>(animation), id.c_str());
+        };
+
+        for (uint64_t off = 0; off < 0x1400 && seen.size() < 16; off += 8)
+        {
+            const uint64_t container = rdv<uint64_t>(animator + off);
+            if (!is_ptr(container) || in_module(container))
+                continue;
+
+            for (uint64_t inner = 0; inner < 0x1000 && seen.size() < 16; inner += 8)
+            {
+                const uint64_t candidate = rdv<uint64_t>(container + inner);
+                if (!is_track(candidate) || seen.find(candidate) != seen.end())
+                    continue;
+                seen.emplace(candidate, 1);
+                dump_track(candidate, off, inner);
+            }
         }
 
-        for (uint64_t off = 0; off < 0x1400; off += 8)
-            report(rdv<uint64_t>(animator + off), "direct");
-
-        if (seen.empty())
+        for (uint64_t off = 0; off < 0x1400 && seen.size() < 16; off += 8)
         {
-            for (uint64_t off = 0; off < 0x1000; off += 8)
-            {
-                const uint64_t pointer = rdv<uint64_t>(animator + off);
-                if (!is_ptr(pointer) || in_module(pointer))
-                    continue;
-                for (uint64_t inner = 0; inner < 0x800; inner += 8)
-                    report(rdv<uint64_t>(pointer + inner), "fallback");
-            }
+            const uint64_t candidate = rdv<uint64_t>(animator + off);
+            if (!is_track(candidate) || seen.find(candidate) != seen.end())
+                continue;
+            seen.emplace(candidate, 1);
+            dump_track(candidate, off, 0xFFFFFFFFull);
         }
 
         if (seen.empty())
@@ -1262,14 +1274,30 @@ namespace
         scan_container("Thrown", true);
         scan_container("Destructibles", true);
 
-        probe_animator(model, "local", o);
+        // Prefer the local character; otherwise probe any spawned humanoid so
+        // animation layout can be recovered even at character select.
+        uint64_t probe_model = model;
+        if (!is_ptr(probe_model))
+        {
+            const std::uint64_t live_probe = child_by_name(ws, "Live", o);
+            for (std::uint64_t member : (live_probe ? children(live_probe, o) : std::vector<std::uint64_t>{}))
+            {
+                if (member && child_by_class(member, "Humanoid", o) && is_ptr(member))
+                {
+                    probe_model = member;
+                    break;
+                }
+            }
+        }
+
+        probe_animator(probe_model, probe_model == model ? "local" : "live", o);
 
         {
-            const uint64_t humanoid = model ? child_by_class(model, "Humanoid", o) : 0;
+            const uint64_t humanoid = probe_model ? child_by_class(probe_model, "Humanoid", o) : 0;
             const uint64_t animator = humanoid ? child_by_class(humanoid, "Animator", o) : 0;
             probe_descriptor(humanoid, "Humanoid", o);
             probe_descriptor(animator, "Animator", o);
-            probe_animation_reflection(model, o);
+            probe_animation_reflection(probe_model, o);
         }
 
         if (local_pos_ok)
@@ -1629,6 +1657,50 @@ namespace
         float speed = 1.f;
     };
 
+    // Locate the Animator member that points at the active-animation container.
+    // The container is a map/arena holding AnimationTrack instances; rather than
+    // trusting a fixed offset we scan the Animator for a pointer whose target
+    // block contains an AnimationTrack instance, then cache the field offset.
+    uint64_t discover_container_offset(uint64_t animator, uint64_t track_desc, const offsets_t& o)
+    {
+        static uint64_t cached = 0;
+        if (cached)
+            return cached;
+
+        auto holder_has_track = [&](uint64_t holder) -> bool
+        {
+            std::vector<unsigned char> buffer;
+            if (!read_block(holder, 0x1000, buffer))
+                return false;
+            for (std::size_t i = 0; i + 8 <= buffer.size(); i += 8)
+            {
+                std::uint64_t candidate = 0;
+                std::memcpy(&candidate, buffer.data() + i, 8);
+                if (!is_ptr(candidate) || in_module(candidate))
+                    continue;
+                if (rdv<std::uint64_t>(candidate + o.class_desc) != track_desc)
+                    continue;
+                return true;
+            }
+            return false;
+        };
+
+        for (uint64_t off = 0; off < 0x1400; off += 8)
+        {
+            const uint64_t holder = rdv<uint64_t>(animator + off);
+            if (!is_ptr(holder) || in_module(holder))
+                continue;
+            if (!holder_has_track(holder))
+                continue;
+            cached = off;
+            std::printf("[anim] discovered ActiveAnimations at animator+0x%llx\n",
+                static_cast<unsigned long long>(off));
+            return off;
+        }
+
+        return 0;
+    }
+
     std::vector<track_info_t> read_active_tracks(uint64_t character, const offsets_t& o,
                                                  uint64_t track_desc)
     {
@@ -1638,7 +1710,10 @@ namespace
         if (!is_ptr(animator) || !is_ptr(track_desc))
             return out;
 
-        const uint64_t holder = rdv<uint64_t>(animator + 0x830);
+        const uint64_t container_off = discover_container_offset(animator, track_desc, o);
+        if (!container_off)
+            return out;
+        const uint64_t holder = rdv<uint64_t>(animator + container_off);
         std::vector<unsigned char> buffer;
         if (!is_ptr(holder) || !read_block(holder, 0x2000, buffer))
             return out;
@@ -1699,15 +1774,26 @@ namespace
     void anim_track_watch(uint64_t ws, uint64_t players, uint64_t local_player,
                           const offsets_t& o, int seconds)
     {
-        const std::uint64_t model = local_player ? rdv<std::uint64_t>(local_player + o.player_model) : 0;
-        const std::uint64_t humanoid = model ? child_by_class(model, "Humanoid", o) : 0;
-        const std::uint64_t humanoid_desc = humanoid ? rdv<std::uint64_t>(humanoid + o.class_desc) : 0;
-        const anim_descriptors_t& descs = anim_descriptors(humanoid_desc);
-        if (!is_ptr(descs.track))
+        // Resolve the class descriptors lazily: any spawned Humanoid works, so
+        // we can wait for one when the local character is not loaded yet.
+        std::uint64_t track_desc = 0;
+        auto ensure_track_desc = [&]() -> std::uint64_t
         {
-            std::printf("[animtrack] no AnimationTrack descriptor\n");
-            return;
-        }
+            const std::uint64_t model = local_player ? rdv<std::uint64_t>(local_player + o.player_model) : 0;
+            std::uint64_t probe_humanoid = model ? child_by_class(model, "Humanoid", o) : 0;
+            if (!is_ptr(probe_humanoid))
+            {
+                const std::uint64_t live0 = child_by_name(ws, "Live", o);
+                for (std::uint64_t member : (live0 ? children(live0, o) : std::vector<std::uint64_t>{}))
+                {
+                    const std::uint64_t h = member ? child_by_class(member, "Humanoid", o) : 0;
+                    if (is_ptr(h)) { probe_humanoid = h; break; }
+                }
+            }
+            const std::uint64_t humanoid_desc = probe_humanoid ? rdv<std::uint64_t>(probe_humanoid + o.class_desc) : 0;
+            const anim_descriptors_t& descs = anim_descriptors(humanoid_desc);
+            return descs.track;
+        };
 
         std::unordered_map<std::uint64_t, std::string> previous;
         const auto started = std::chrono::steady_clock::now();
@@ -1720,6 +1806,9 @@ namespace
                     std::chrono::steady_clock::now() - started).count());
             if (elapsed >= seconds)
                 break;
+
+            if (!is_ptr(track_desc))
+                track_desc = ensure_track_desc();
 
             const std::uint64_t live = child_by_name(ws, "Live", o);
             const std::vector<std::uint64_t> members = live ? children(live, o) : std::vector<std::uint64_t>{};
@@ -1740,30 +1829,40 @@ namespace
             if (is_ptr(current_model))
                 watched.push_back({ current_model, instance_name(current_model, o), 0.f, 0.f, 0.f });
 
-            if (local_ok)
+            for (std::uint64_t member : members)
             {
-                for (std::uint64_t member : members)
+                if (!is_ptr(member) || member == current_model)
+                    continue;
+                const std::uint64_t h = child_by_class(member, "Humanoid", o);
+                if (!is_ptr(h))
+                    continue;
+
+                float d = 0.f;
+                if (local_ok)
                 {
-                    if (!is_ptr(member) || member == current_model
-                        || child_by_class(member, "Humanoid", o) == 0)
-                        continue;
                     float p[3]{};
                     if (!instance_position(member, o, p))
                         continue;
-                    const float d = distance3(p, local_pos);
+                    d = distance3(p, local_pos);
                     if (d <= 0.5f || d > 45.f)
                         continue;
-                    const std::uint64_t h = child_by_class(member, "Humanoid", o);
-                    watched.push_back({ member, instance_name(member, o), d,
-                        rdv<float>(h + o.hum_health), rdv<float>(h + o.hum_max_health) });
                 }
+                else if (watched.size() >= 8)
+                {
+                    continue;
+                }
+
+                watched.push_back({ member, instance_name(member, o), d,
+                    rdv<float>(h + o.hum_health), rdv<float>(h + o.hum_max_health) });
+                if (!local_ok && watched.size() >= 8)
+                    break;
             }
             if (watched.size() > 8)
                 watched.resize(8);
 
             for (const watched_t& w : watched)
             {
-                const std::vector<track_info_t> tracks = read_active_tracks(w.address, o, descs.track);
+                const std::vector<track_info_t> tracks = read_active_tracks(w.address, o, track_desc);
 
                 std::string signature;
                 for (const track_info_t& t : tracks)
@@ -2176,7 +2275,10 @@ int main(int argc, char** argv)
     // GameId/PlaceId are nonzero even on the experience's main menu, so the only
     // reliable "in the world" signal is a local character: LocalPlayer -> Model
     // with a Humanoid and a HumanoidRootPart.
-    if (!allow_menu)
+    // Animation watchers only need any spawned humanoid, so they may run without
+    // a local character (e.g. while the user is at character select).
+    const bool needs_local_character = animwatch_seconds <= 0 && animtrack_seconds <= 0;
+    if (!allow_menu && needs_local_character)
     {
         const uint64_t players_pre = child_by_class(real_datamodel, "Players", o);
         const uint64_t local_pre = players_pre ? rdv<uint64_t>(players_pre + o.player_local) : 0;
@@ -2424,6 +2526,28 @@ int main(int argc, char** argv)
     // resolved slot so the next client version starts from the right place.
     root["Offsets"]["Workspace"]["CurrentCamera"] = o.ws_camera;
     root["Offsets"]["Player"]["ModelInstance"] = o.player_model;
+
+    // Structurally recover the Animator active-animation container slot and
+    // persist it so the injector can read AnimationTrack instances without a
+    // fixed (and easily stale) offset.
+    if (is_ptr(model))
+    {
+        const uint64_t humanoid = child_by_class(model, "Humanoid", o);
+        const uint64_t animator = humanoid ? child_by_class(humanoid, "Animator", o) : 0;
+        const uint64_t humanoid_desc = humanoid ? rdv<uint64_t>(humanoid + o.class_desc) : 0;
+        const anim_descriptors_t& descs = anim_descriptors(humanoid_desc);
+        if (is_ptr(animator) && is_ptr(descs.track))
+        {
+            const uint64_t container_off = discover_container_offset(animator, descs.track, o);
+            if (container_off)
+            {
+                root["Offsets"]["Animator"]["ActiveAnimations"] = container_off;
+                root["Offsets"]["AnimationTrack"]["Animation"] = o.anim_track_anim;
+                root["Offsets"]["AnimationTrack"]["TimePosition"] = o.anim_time;
+                root["Offsets"]["AnimationTrack"]["Speed"] = o.anim_speed;
+            }
+        }
+    }
 
     std::ofstream out(write_path, std::ios::binary | std::ios::trunc);
     if (!out.is_open())
