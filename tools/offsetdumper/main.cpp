@@ -315,6 +315,52 @@ namespace
         return found;
     }
 
+    std::vector<uint64_t> find_class_descriptors(uint64_t vtable)
+    {
+        std::vector<uint64_t> out;
+        std::vector<BYTE> buffer;
+
+        uint64_t address = g_base;
+        const uint64_t end = g_base + g_size;
+
+        while (address < end)
+        {
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (VirtualQueryEx(g_proc, reinterpret_cast<LPCVOID>(address), &mbi, sizeof(mbi)) != sizeof(mbi))
+                break;
+
+            const uint64_t region_base = reinterpret_cast<uint64_t>(mbi.BaseAddress);
+            const uint64_t region_size = mbi.RegionSize;
+            const DWORD bad = PAGE_NOACCESS | PAGE_GUARD;
+
+            const bool readable =
+                mbi.State == MEM_COMMIT &&
+                mbi.AllocationBase == reinterpret_cast<PVOID>(g_base) &&
+                (mbi.Protect & bad) == 0;
+
+            if (readable && region_size >= 8 && region_size <= (512ull << 20))
+            {
+                buffer.resize(static_cast<size_t>(region_size));
+                SIZE_T got = 0;
+                if (ReadProcessMemory(g_proc, reinterpret_cast<LPCVOID>(region_base),
+                                      buffer.data(), buffer.size(), &got) && got >= 8)
+                {
+                    for (size_t i = 0; i + 8 <= got; i += 8)
+                    {
+                        uint64_t value = 0;
+                        std::memcpy(&value, buffer.data() + i, 8);
+                        if (value == vtable)
+                            out.push_back(region_base + i);
+                    }
+                }
+            }
+
+            address = region_base + region_size;
+        }
+
+        return out;
+    }
+
     // ------------------------------------------------------------- instance
     std::string class_name(uint64_t instance, const offsets_t& o)
     {
@@ -502,6 +548,366 @@ namespace
         std::printf("%s%.1f, %.1f, %.1f", label, p[0], p[1], p[2]);
     }
 
+    void hexdump(uint64_t address, std::size_t bytes)
+    {
+        if (!is_ptr(address))
+            return;
+        std::vector<unsigned char> buffer(bytes, 0);
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(g_proc, reinterpret_cast<LPCVOID>(address),
+                               buffer.data(), bytes, &got) || got == 0)
+            return;
+
+        for (std::size_t i = 0; i < got; i += 16)
+        {
+            std::printf("    %04llx:", static_cast<unsigned long long>(i));
+            for (std::size_t j = 0; j < 16; ++j)
+            {
+                if (i + j < got)
+                    std::printf(" %02x", buffer[i + j]);
+                else
+                    std::printf("   ");
+            }
+            std::printf("  ");
+            for (std::size_t j = 0; j < 16 && i + j < got; ++j)
+            {
+                const unsigned char c = buffer[i + j];
+                std::printf("%c", (c >= 0x20 && c <= 0x7e) ? c : '.');
+            }
+            std::printf("\n");
+        }
+    }
+
+    void print_ascii_runs(uint64_t address, std::size_t bytes)
+    {
+        if (!is_ptr(address))
+            return;
+        std::vector<unsigned char> buffer(bytes, 0);
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(g_proc, reinterpret_cast<LPCVOID>(address),
+                               buffer.data(), bytes, &got) || got == 0)
+            return;
+
+        std::string run;
+        for (std::size_t i = 0; i <= got; ++i)
+        {
+            const unsigned char c = i < got ? buffer[i] : 0;
+            if (c >= 0x20 && c <= 0x7e)
+            {
+                run.push_back(static_cast<char>(c));
+            }
+            else
+            {
+                if (run.size() >= 6)
+                    std::printf("[anim]     ascii %.4llx '%s'\n",
+                        static_cast<unsigned long long>(i - run.size()), run.c_str());
+                run.clear();
+            }
+        }
+    }
+
+
+    void probe_descriptor(uint64_t instance, const char* label, const offsets_t& o)
+    {
+        const uint64_t desc = instance ? rdv<uint64_t>(instance + o.class_desc) : 0;
+        std::printf("[desc] %-18s instance 0x%llx descriptor 0x%llx class '%s'\n", label,
+            static_cast<unsigned long long>(instance),
+            static_cast<unsigned long long>(desc),
+            instance ? class_name(instance, o).c_str() : "");
+        if (!is_ptr(desc))
+            return;
+
+        std::printf("[desc]   words:");
+        for (int i = 0; i < 16; ++i)
+        {
+            const uint64_t word = rdv<uint64_t>(desc + i * 8);
+            std::printf(" 0x%llx", static_cast<unsigned long long>(word));
+            if (is_ptr(word))
+            {
+                const std::string text = read_std_string(word);
+                if (!text.empty() && text.size() < 48)
+                {
+                    bool printable = true;
+                    for (char c : text)
+                        if (static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7e)
+                            printable = false;
+                    if (printable)
+                        std::printf("(%s)", text.c_str());
+                }
+            }
+        }
+        std::printf("\n");
+
+        const uint64_t members = rdv<uint64_t>(desc + 0x40);
+        const uint64_t member_count = rdv<uint64_t>(desc + 0x48);
+        std::printf("[desc]   members 0x%llx count %llu\n",
+            static_cast<unsigned long long>(members),
+            static_cast<unsigned long long>(member_count));
+        hexdump(desc, 0x80);
+        if (is_ptr(members))
+        {
+            hexdump(members, 0x100);
+            for (int i = 0; i < 4; ++i)
+            {
+                const uint64_t md = rdv<uint64_t>(members + i * 16);
+                if (!is_ptr(md))
+                    continue;
+                std::printf("[desc]   member[%d] 0x%llx\n", i,
+                    static_cast<unsigned long long>(md));
+                hexdump(md, 0x80);
+            }
+        }
+
+        auto identifier = [](const std::string& s)
+        {
+            if (s.size() < 3 || s.size() > 40)
+                return false;
+            for (char c : s)
+            {
+                const unsigned char u = static_cast<unsigned char>(c);
+                if (!(std::isalnum(u) || c == '_' || c == ' '))
+                    return false;
+            }
+            return true;
+        };
+
+        if (is_ptr(members))
+        {
+            int named = 0;
+            for (uint64_t i = 0; i < member_count && i < 200; ++i)
+            {
+                const uint64_t md = rdv<uint64_t>(members + i * 16);
+                if (!is_ptr(md))
+                    continue;
+
+                std::string name;
+                for (uint64_t name_off : { 0x08ull, 0x10ull, 0x28ull, 0x30ull })
+                {
+                    std::string candidate = read_std_string(rdv<uint64_t>(md + name_off));
+                    if (!candidate.empty() && identifier(candidate))
+                    {
+                        name = candidate;
+                        break;
+                    }
+                    candidate = read_std_string(md + name_off);
+                    if (!candidate.empty() && identifier(candidate))
+                    {
+                        name = candidate;
+                        break;
+                    }
+                }
+                if (name.empty())
+                    continue;
+
+                std::printf("[desc]   member[%llu] '%s' words",
+                    static_cast<unsigned long long>(i), name.c_str());
+                for (uint64_t w : { 0x08ull, 0x10ull, 0x18ull, 0x1cull, 0x20ull, 0x24ull, 0x28ull, 0x30ull })
+                    std::printf(" +%02llx=0x%llx", static_cast<unsigned long long>(w),
+                        static_cast<unsigned long long>(rdv<uint64_t>(md + w)));
+                std::printf("\n");
+
+                if (name == "Health" || name == "MaxHealth" || name == "WalkSpeed"
+                    || name == "AutoJumpEnabled" || name == "HumanoidRootPart")
+                {
+                    std::printf("[desc]     full member '%s' 0x%llx:\n", name.c_str(),
+                        static_cast<unsigned long long>(md));
+                    hexdump(md, 0x100);
+                    const uint64_t target = rdv<uint64_t>(md + 0x28);
+                    std::printf("[desc]     +0x28 target 0x%llx:\n",
+                        static_cast<unsigned long long>(target));
+                    hexdump(target, 0x80);
+                }
+                if (++named >= 200)
+                    break;
+            }
+        }
+
+        int hits = 0;
+        for (uint64_t off = 0; off + 8 <= 0x200 && hits < 400; off += 8)
+        {
+            const uint64_t p = rdv<uint64_t>(desc + off);
+            if (!is_ptr(p))
+                continue;
+
+            for (uint64_t inner = 0; inner + 8 <= 0x100 && hits < 400; inner += 8)
+            {
+                const uint64_t q = rdv<uint64_t>(p + inner);
+                if (!is_ptr(q))
+                    continue;
+                const std::string text = read_std_string(q);
+                if (!identifier(text))
+                    continue;
+
+                const long long prev = rdv<std::int64_t>(p + inner - 8);
+                const long long next = rdv<std::int64_t>(p + inner + 8);
+                std::printf("[desc]   desc+0x%03llx -> 0x%llx +0x%02llx '%s' prev=%lld next=%lld\n",
+                    static_cast<unsigned long long>(off),
+                    static_cast<unsigned long long>(p),
+                    static_cast<unsigned long long>(inner),
+                    text.c_str(), prev, next);
+                ++hits;
+            }
+        }
+    }
+
+
+    std::string first_asset_id(uint64_t address, std::size_t bytes)
+    {
+        if (!is_ptr(address))
+            return {};
+        std::vector<unsigned char> buffer(bytes, 0);
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(g_proc, reinterpret_cast<LPCVOID>(address),
+                               buffer.data(), bytes, &got) || got == 0)
+            return {};
+
+        static const std::string marker = "rbxassetid://";
+        std::string text;
+        for (std::size_t i = 0; i < got; ++i)
+        {
+            const unsigned char c = buffer[i];
+            if (c >= 0x20 && c <= 0x7e)
+                text.push_back(static_cast<char>(c));
+            else
+                text.push_back('\n');
+        }
+
+        const std::size_t pos = text.find(marker);
+        if (pos == std::string::npos)
+            return {};
+        std::size_t end = pos + marker.size();
+        while (end < text.size() && std::isdigit(static_cast<unsigned char>(text[end])))
+            ++end;
+        return text.substr(pos, end - pos);
+    }
+
+
+    struct anim_descriptors_t
+    {
+        uint64_t track = 0;
+        uint64_t animator = 0;
+        uint64_t animation = 0;
+    };
+
+    anim_descriptors_t& anim_descriptors(uint64_t humanoid_desc)
+    {
+        static anim_descriptors_t cached{};
+        if (cached.track || !is_ptr(humanoid_desc))
+            return cached;
+
+        const uint64_t vtable = rdv<uint64_t>(humanoid_desc);
+        if (!is_ptr(vtable))
+            return cached;
+
+        for (uint64_t desc : find_class_descriptors(vtable))
+        {
+            const std::string name = read_std_string(rdv<uint64_t>(desc + 8));
+            if (name == "AnimationTrack")
+                cached.track = desc;
+            else if (name == "Animator")
+                cached.animator = desc;
+            else if (name == "Animation")
+                cached.animation = desc;
+        }
+        std::printf("[refl] descriptors: AnimationTrack 0x%llx Animator 0x%llx Animation 0x%llx\n",
+            static_cast<unsigned long long>(cached.track),
+            static_cast<unsigned long long>(cached.animator),
+            static_cast<unsigned long long>(cached.animation));
+        return cached;
+    }
+
+    bool read_block(uint64_t address, std::size_t bytes, std::vector<unsigned char>& out)
+    {
+        out.assign(bytes, 0);
+        if (!is_ptr(address))
+            return false;
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(g_proc, reinterpret_cast<LPCVOID>(address),
+                               out.data(), bytes, &got) || got < 8)
+            return false;
+        out.resize(got);
+        return true;
+    }
+
+
+    void probe_animation_reflection(uint64_t model, const offsets_t& o)
+    {
+        const uint64_t humanoid = model ? child_by_class(model, "Humanoid", o) : 0;
+        const uint64_t animator = humanoid ? child_by_class(humanoid, "Animator", o) : 0;
+        const uint64_t humanoid_desc = humanoid ? rdv<uint64_t>(humanoid + o.class_desc) : 0;
+        const uint64_t vtable = humanoid_desc ? rdv<uint64_t>(humanoid_desc) : 0;
+        std::printf("[refl] humanoid 0x%llx animator 0x%llx desc 0x%llx vtable 0x%llx\n",
+            static_cast<unsigned long long>(humanoid),
+            static_cast<unsigned long long>(animator),
+            static_cast<unsigned long long>(humanoid_desc),
+            static_cast<unsigned long long>(vtable));
+        if (!is_ptr(vtable))
+            return;
+
+        const anim_descriptors_t& descs = anim_descriptors(humanoid_desc);
+        const uint64_t track_desc = descs.track;
+        if (!is_ptr(track_desc) || !is_ptr(animator))
+            return;
+
+        auto is_track = [&](uint64_t p)
+        {
+            return is_ptr(p) && rdv<uint64_t>(p + o.class_desc) == track_desc;
+        };
+
+        std::unordered_map<std::uint64_t, char> seen;
+        auto report = [&](uint64_t track, const char* where)
+        {
+            if (!is_track(track) || seen.find(track) != seen.end())
+                return;
+            seen.emplace(track, 1);
+
+            const uint64_t animation = rdv<uint64_t>(track + o.anim_track_anim);
+            const float time = rdv<float>(track + o.anim_time);
+            const float speed = rdv<float>(track + o.anim_speed);
+            const unsigned char playing = rdv<unsigned char>(track + o.anim_playing);
+            const std::string id = first_asset_id(animation, 0x400);
+
+            std::printf("[refl]   %s track 0x%llx t=%.3f speed=%.2f playing=%u anim 0x%llx id '%s'\n",
+                where, static_cast<unsigned long long>(track), time, speed,
+                static_cast<unsigned>(playing),
+                static_cast<unsigned long long>(animation), id.c_str());
+            print_ascii_runs(animation, 0x180);
+        };
+
+        const uint64_t holder = rdv<uint64_t>(animator + 0x830);
+        std::printf("[refl]   animator+0x830 -> 0x%llx\n",
+            static_cast<unsigned long long>(holder));
+        if (is_ptr(holder))
+        {
+            std::printf("[refl]   holder words:");
+            for (int i = 0; i < 8; ++i)
+                std::printf(" 0x%llx",
+                    static_cast<unsigned long long>(rdv<uint64_t>(holder + i * 8)));
+            std::printf("\n");
+            for (uint64_t inner = 0; inner < 0x2000; inner += 8)
+                report(rdv<uint64_t>(holder + inner), "container");
+        }
+
+        for (uint64_t off = 0; off < 0x1400; off += 8)
+            report(rdv<uint64_t>(animator + off), "direct");
+
+        if (seen.empty())
+        {
+            for (uint64_t off = 0; off < 0x1000; off += 8)
+            {
+                const uint64_t pointer = rdv<uint64_t>(animator + off);
+                if (!is_ptr(pointer) || in_module(pointer))
+                    continue;
+                for (uint64_t inner = 0; inner < 0x800; inner += 8)
+                    report(rdv<uint64_t>(pointer + inner), "fallback");
+            }
+        }
+
+        if (seen.empty())
+            std::printf("[refl]   no AnimationTrack instances found near animator\n");
+    }
+
+
     void probe_animator(uint64_t character, const char* label, const offsets_t& o)
     {
         const uint64_t humanoid = character ? child_by_class(character, "Humanoid", o) : 0;
@@ -532,6 +938,7 @@ namespace
             }
         }
         std::printf("\n");
+        print_ascii_runs(holder, 0x300);
 
         // ActiveAnimations is not a plain vector in this build. Scan the region
         // for pointers to AnimationTrack / Animation objects instead.
@@ -561,6 +968,74 @@ namespace
         }
         if (!found_tracks)
             std::printf("[anim]   no AnimationTrack pointers in holder region\n");
+
+        // Locate the active track list: a vector of pointers to AnimationTrack
+        // whose +Animation points at an "Animation" instance.
+        auto looks_like_track = [&](uint64_t track, uint64_t* animation_out) -> bool
+        {
+            if (!is_ptr(track))
+                return false;
+            const uint64_t animation = rdv<uint64_t>(track + o.anim_track_anim);
+            if (!is_ptr(animation))
+                return false;
+            if (class_name(animation, o) != "Animation")
+                return false;
+            const float t = rdv<float>(track + o.anim_time);
+            if (!std::isfinite(t) || t < 0.f || t > 10000.f)
+                return false;
+            if (animation_out)
+                *animation_out = animation;
+            return true;
+        };
+
+        auto try_vector = [&](uint64_t base, uint64_t where, const char* kind)
+        {
+            const uint64_t start = rdv<uint64_t>(base);
+            const uint64_t stop = rdv<uint64_t>(base + 8);
+            const uint64_t end = rdv<uint64_t>(base + 16);
+            if (!is_ptr(start) || !is_ptr(stop) || stop < start)
+                return false;
+            const uint64_t bytes = stop - start;
+            if (bytes == 0 || bytes > 0x4000 || (bytes % 8) != 0)
+                return false;
+
+            uint64_t animation = 0;
+            if (!looks_like_track(rdv<uint64_t>(start), &animation))
+                return false;
+
+            std::printf("[anim]   LIST %s at 0x%llx -> %llu tracks (start 0x%llx end 0x%llx)\n",
+                kind, static_cast<unsigned long long>(where),
+                static_cast<unsigned long long>(bytes / 8),
+                static_cast<unsigned long long>(start),
+                static_cast<unsigned long long>(end));
+
+            const std::size_t count = static_cast<std::size_t>(bytes / 8);
+            for (std::size_t i = 0; i < count && i < 8; ++i)
+            {
+                const uint64_t track = rdv<uint64_t>(start + i * 8);
+                if (!looks_like_track(track, &animation))
+                    continue;
+                std::printf("[anim]     [%zu] track 0x%llx t=%.3f speed=%.2f anim 0x%llx id '%s'\n",
+                    i, static_cast<unsigned long long>(track),
+                    rdv<float>(track + o.anim_time),
+                    rdv<float>(track + o.anim_speed),
+                    static_cast<unsigned long long>(animation),
+                    read_std_string(animation + o.anim_id).c_str());
+            }
+            return true;
+        };
+
+        int lists = 0;
+        for (uint64_t off = 0; off + 24 <= 0x1400; off += 8)
+        {
+            if (try_vector(animator + off, animator + off, "inline") && ++lists >= 4)
+                break;
+            const uint64_t ptr = rdv<uint64_t>(animator + off);
+            if (is_ptr(ptr) && try_vector(ptr, animator + off, "pointer") && ++lists >= 4)
+                break;
+        }
+        if (!lists)
+            std::printf("[anim]   no inline/pointer track list found in animator\n");
 
         const uint64_t start = rdv<uint64_t>(holder);
         const uint64_t stop = rdv<uint64_t>(holder + 8);
@@ -788,6 +1263,14 @@ namespace
         scan_container("Destructibles", true);
 
         probe_animator(model, "local", o);
+
+        {
+            const uint64_t humanoid = model ? child_by_class(model, "Humanoid", o) : 0;
+            const uint64_t animator = humanoid ? child_by_class(humanoid, "Animator", o) : 0;
+            probe_descriptor(humanoid, "Humanoid", o);
+            probe_descriptor(animator, "Animator", o);
+            probe_animation_reflection(model, o);
+        }
 
         if (local_pos_ok)
         {
@@ -1018,6 +1501,307 @@ namespace
 
         std::printf("[watch] done\n");
     }
+
+    std::string read_animation_ids(uint64_t character, const offsets_t& o)
+    {
+        const uint64_t humanoid = character ? child_by_class(character, "Humanoid", o) : 0;
+        const uint64_t animator = humanoid ? child_by_class(humanoid, "Animator", o) : 0;
+        const uint64_t holder = animator ? rdv<uint64_t>(animator + o.anim_active) : 0;
+        if (!is_ptr(holder))
+            return {};
+
+        std::vector<unsigned char> buffer(0x500, 0);
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(g_proc, reinterpret_cast<LPCVOID>(holder),
+                               buffer.data(), buffer.size(), &got) || got == 0)
+            return {};
+
+        std::string out;
+        std::string run;
+        for (std::size_t i = 0; i <= got; ++i)
+        {
+            const unsigned char c = i < got ? buffer[i] : 0;
+            if (c >= 0x20 && c <= 0x7e)
+            {
+                run.push_back(static_cast<char>(c));
+            }
+            else
+            {
+                if (run.size() >= 6)
+                {
+                    out += run;
+                    out += '|';
+                }
+                run.clear();
+            }
+        }
+        return out;
+    }
+
+    void anim_watch(uint64_t ws, uint64_t players, uint64_t local_player,
+                    const offsets_t& o, int seconds)
+    {
+        std::unordered_map<std::uint64_t, std::string> previous;
+        const auto started = std::chrono::steady_clock::now();
+        int last_status = -1;
+
+        while (true)
+        {
+            const int elapsed = static_cast<int>(
+                std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::steady_clock::now() - started).count());
+            if (elapsed >= seconds)
+                break;
+
+            const std::uint64_t live = child_by_name(ws, "Live", o);
+            const std::vector<std::uint64_t> members = live ? children(live, o) : std::vector<std::uint64_t>{};
+            const std::uint64_t model = local_player ? rdv<std::uint64_t>(local_player + o.player_model) : 0;
+
+            float local_pos[3]{};
+            const bool local_ok = is_ptr(model) && instance_position(model, o, local_pos);
+
+            struct watched_t
+            {
+                std::uint64_t address;
+                std::string name;
+                float distance;
+                float hp;
+                float max_hp;
+            };
+            std::vector<watched_t> watched;
+            if (is_ptr(model))
+                watched.push_back({ model, instance_name(model, o), 0.f, 0.f, 0.f });
+
+            if (local_ok)
+            {
+                for (std::uint64_t member : members)
+                {
+                    if (!is_ptr(member) || member == model || child_by_class(member, "Humanoid", o) == 0)
+                        continue;
+                    float p[3]{};
+                    if (!instance_position(member, o, p))
+                        continue;
+                    const float d = distance3(p, local_pos);
+                    if (d <= 0.5f || d > 45.f)
+                        continue;
+                    const std::uint64_t h = child_by_class(member, "Humanoid", o);
+                    watched.push_back({ member, instance_name(member, o), d,
+                        rdv<float>(h + o.hum_health), rdv<float>(h + o.hum_max_health) });
+                }
+            }
+            if (watched.size() > 8)
+                watched.resize(8);
+
+            for (const watched_t& w : watched)
+            {
+                const std::string ids = read_animation_ids(w.address, o);
+                if (ids.empty())
+                    continue;
+                auto it = previous.find(w.address);
+                if (it != previous.end() && it->second == ids)
+                    continue;
+                previous[w.address] = ids;
+                std::printf("[%4ds] ANIM %-22s %6.1fm", elapsed, w.name.c_str(), w.distance);
+                if (w.max_hp > 0.f)
+                    std::printf(" hp %.0f/%.0f", w.hp, w.max_hp);
+                std::printf(" : %s\n", ids.c_str());
+                std::fflush(stdout);
+            }
+
+            if (elapsed != last_status && (elapsed % 2) == 0)
+            {
+                last_status = elapsed;
+                std::printf("[%4ds] animwatch %zu watched\n", elapsed, watched.size());
+                std::fflush(stdout);
+            }
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        }
+
+        std::printf("[animwatch] done\n");
+    }
+
+    struct track_info_t
+    {
+        std::uint64_t track = 0;
+        std::string id;
+        float time = 0.f;
+        float speed = 1.f;
+    };
+
+    std::vector<track_info_t> read_active_tracks(uint64_t character, const offsets_t& o,
+                                                 uint64_t track_desc)
+    {
+        std::vector<track_info_t> out;
+        const uint64_t humanoid = character ? child_by_class(character, "Humanoid", o) : 0;
+        const uint64_t animator = humanoid ? child_by_class(humanoid, "Animator", o) : 0;
+        if (!is_ptr(animator) || !is_ptr(track_desc))
+            return out;
+
+        const uint64_t holder = rdv<uint64_t>(animator + 0x830);
+        std::vector<unsigned char> buffer;
+        if (!is_ptr(holder) || !read_block(holder, 0x2000, buffer))
+            return out;
+
+        std::unordered_map<std::uint64_t, char> seen;
+        for (std::size_t i = 0; i + 8 <= buffer.size(); i += 8)
+        {
+            std::uint64_t candidate = 0;
+            std::memcpy(&candidate, buffer.data() + i, 8);
+            if (!is_ptr(candidate) || in_module(candidate))
+                continue;
+            if (seen.find(candidate) != seen.end())
+                continue;
+            if (rdv<std::uint64_t>(candidate + o.class_desc) != track_desc)
+                continue;
+            seen.emplace(candidate, 1);
+
+            std::vector<unsigned char> track_data;
+            if (!read_block(candidate, 0x300, track_data))
+                continue;
+
+            track_info_t info;
+            info.track = candidate;
+            if (o.anim_time + 4 <= track_data.size())
+                std::memcpy(&info.time, track_data.data() + o.anim_time, 4);
+            if (o.anim_speed + 4 <= track_data.size())
+                std::memcpy(&info.speed, track_data.data() + o.anim_speed, 4);
+
+            std::uint64_t animation = 0;
+            if (o.anim_track_anim + 8 <= track_data.size())
+                std::memcpy(&animation, track_data.data() + o.anim_track_anim, 8);
+            if (is_ptr(animation))
+            {
+                std::vector<unsigned char> animation_data;
+                if (read_block(animation, 0x400, animation_data))
+                {
+                    static const std::string marker = "rbxassetid://";
+                    std::string text;
+                    text.reserve(animation_data.size());
+                    for (unsigned char c : animation_data)
+                        text.push_back((c >= 0x20 && c <= 0x7e) ? static_cast<char>(c) : '\n');
+                    const std::size_t pos = text.find(marker);
+                    if (pos != std::string::npos)
+                    {
+                        std::size_t end = pos + marker.size();
+                        while (end < text.size()
+                            && std::isdigit(static_cast<unsigned char>(text[end])))
+                            ++end;
+                        info.id = text.substr(pos, end - pos);
+                    }
+                }
+            }
+            out.push_back(std::move(info));
+        }
+        return out;
+    }
+
+    void anim_track_watch(uint64_t ws, uint64_t players, uint64_t local_player,
+                          const offsets_t& o, int seconds)
+    {
+        const std::uint64_t model = local_player ? rdv<std::uint64_t>(local_player + o.player_model) : 0;
+        const std::uint64_t humanoid = model ? child_by_class(model, "Humanoid", o) : 0;
+        const std::uint64_t humanoid_desc = humanoid ? rdv<std::uint64_t>(humanoid + o.class_desc) : 0;
+        const anim_descriptors_t& descs = anim_descriptors(humanoid_desc);
+        if (!is_ptr(descs.track))
+        {
+            std::printf("[animtrack] no AnimationTrack descriptor\n");
+            return;
+        }
+
+        std::unordered_map<std::uint64_t, std::string> previous;
+        const auto started = std::chrono::steady_clock::now();
+        int last_status = -1;
+
+        while (true)
+        {
+            const int elapsed = static_cast<int>(
+                std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::steady_clock::now() - started).count());
+            if (elapsed >= seconds)
+                break;
+
+            const std::uint64_t live = child_by_name(ws, "Live", o);
+            const std::vector<std::uint64_t> members = live ? children(live, o) : std::vector<std::uint64_t>{};
+            const std::uint64_t current_model = local_player ? rdv<std::uint64_t>(local_player + o.player_model) : 0;
+
+            float local_pos[3]{};
+            const bool local_ok = is_ptr(current_model) && instance_position(current_model, o, local_pos);
+
+            struct watched_t
+            {
+                std::uint64_t address;
+                std::string name;
+                float distance;
+                float hp;
+                float max_hp;
+            };
+            std::vector<watched_t> watched;
+            if (is_ptr(current_model))
+                watched.push_back({ current_model, instance_name(current_model, o), 0.f, 0.f, 0.f });
+
+            if (local_ok)
+            {
+                for (std::uint64_t member : members)
+                {
+                    if (!is_ptr(member) || member == current_model
+                        || child_by_class(member, "Humanoid", o) == 0)
+                        continue;
+                    float p[3]{};
+                    if (!instance_position(member, o, p))
+                        continue;
+                    const float d = distance3(p, local_pos);
+                    if (d <= 0.5f || d > 45.f)
+                        continue;
+                    const std::uint64_t h = child_by_class(member, "Humanoid", o);
+                    watched.push_back({ member, instance_name(member, o), d,
+                        rdv<float>(h + o.hum_health), rdv<float>(h + o.hum_max_health) });
+                }
+            }
+            if (watched.size() > 8)
+                watched.resize(8);
+
+            for (const watched_t& w : watched)
+            {
+                const std::vector<track_info_t> tracks = read_active_tracks(w.address, o, descs.track);
+
+                std::string signature;
+                for (const track_info_t& t : tracks)
+                {
+                    signature += t.id.empty() ? "?" : t.id;
+                    signature += ';';
+                }
+
+                auto it = previous.find(w.address);
+                if (it != previous.end() && it->second == signature)
+                    continue;
+                previous[w.address] = signature;
+
+                std::printf("[%4ds] TRACK %-22s %6.1fm", elapsed, w.name.c_str(), w.distance);
+                if (w.max_hp > 0.f)
+                    std::printf(" hp %.0f/%.0f", w.hp, w.max_hp);
+                std::printf(" n=%zu\n", tracks.size());
+                for (const track_info_t& t : tracks)
+                {
+                    std::printf("         t=%.2f speed=%.2f %s\n", t.time, t.speed,
+                        t.id.empty() ? "(no id)" : t.id.c_str());
+                }
+                std::fflush(stdout);
+            }
+
+            if (elapsed != last_status && (elapsed % 2) == 0)
+            {
+                last_status = elapsed;
+                std::printf("[%4ds] animtrack %zu watched\n", elapsed, watched.size());
+                std::fflush(stdout);
+            }
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        }
+
+        std::printf("[animtrack] done\n");
+    }
+
     struct found_anchor
     {
         bool ok = false;
@@ -1274,6 +2058,8 @@ int main(int argc, char** argv)
     bool allow_menu = false;
     bool probe = false;
     int watch_seconds = 0;
+    int animwatch_seconds = 0;
+    int animtrack_seconds = 0;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -1284,6 +2070,8 @@ int main(int argc, char** argv)
         else if (arg == "--allow-menu") { allow_menu = true; }
         else if (arg == "--probe") { probe = true; }
         else if (arg == "--watch" && i + 1 < argc) { watch_seconds = std::atoi(argv[++i]); }
+        else if (arg == "--animwatch" && i + 1 < argc) { animwatch_seconds = std::atoi(argv[++i]); }
+        else if (arg == "--animtrack" && i + 1 < argc) { animtrack_seconds = std::atoi(argv[++i]); }
         else if (arg == "--verbose") { g_verbose = true; }
         else if (arg == "--help" || arg == "-h")
         {
@@ -1591,6 +2379,18 @@ int main(int argc, char** argv)
     if (watch_seconds > 0)
     {
         watch_world(real_datamodel, ws, players, local_player, o, watch_seconds);
+        return fail == 0 ? 0 : 4;
+    }
+
+    if (animwatch_seconds > 0)
+    {
+        anim_watch(ws, players, local_player, o, animwatch_seconds);
+        return fail == 0 ? 0 : 4;
+    }
+
+    if (animtrack_seconds > 0)
+    {
+        anim_track_watch(ws, players, local_player, o, animtrack_seconds);
         return fail == 0 ? 0 : 4;
     }
 
