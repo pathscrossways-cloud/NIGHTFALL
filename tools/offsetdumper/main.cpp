@@ -2268,9 +2268,10 @@ int main(int argc, char** argv)
             std::printf(
                 "nf-offsetdumper --offsets <file> [--write <file>] [--force] [--allow-menu] [--probe] [--watch <sec>] [--verbose]\n"
                 "  Attaches to a running Roblox client, locates the FakeDataModel and\n"
-                "  VisualEngine module pointers by validation scan, checks every offset\n"
-                "  against live objects, and can emit a rebased dump for the running\n"
-                "  client version.\n"
+                "  VisualEngine module pointers by validation scan, validates the core\n"
+                "  offset set against live objects (other fields are carried over from\n"
+                "  the template dump unverified), and can emit a rebased dump for the\n"
+                "  running client version.\n"
                 "  --probe prints the local character, players, Workspace children and\n"
                 "  nearby Live/Thrown/Destructibles entries (read-only).\n"
                 "  --watch <sec> polls the Live folder and reports new cue objects and\n"
@@ -2434,7 +2435,33 @@ int main(int argc, char** argv)
     const uint64_t lighting = child_by_class(real_datamodel, "Lighting", o);
     check("Instance.Children walk (Lighting)", lighting != 0, "");
 
-    check("DataModel.Workspace field", ws && rdv<uint64_t>(real_datamodel + o.dm_workspace) == ws, "");
+    bool dm_workspace_ok = ws && rdv<uint64_t>(real_datamodel + o.dm_workspace) == ws;
+    if (!dm_workspace_ok && ws)
+    {
+        // Same structural heal as Workspace.CurrentCamera below: the target
+        // (the Workspace instance found by the class walk) is known, so adopt
+        // the slot near the stored offset that actually points at it.
+        const uintptr_t lo = o.dm_workspace > 0x100 ? o.dm_workspace - 0x100 : 0;
+        const uintptr_t hi = o.dm_workspace + 0x100;
+        uintptr_t found = 0;
+        for (uintptr_t off = lo; off <= hi; off += 8)
+        {
+            if (rdv<uint64_t>(real_datamodel + off) == ws)
+            {
+                found = off;
+                break;
+            }
+        }
+        if (found)
+        {
+            std::printf("[+] auto-rebased DataModel.Workspace 0x%llx -> 0x%llx\n",
+                static_cast<unsigned long long>(o.dm_workspace),
+                static_cast<unsigned long long>(found));
+            o.dm_workspace = found;
+            dm_workspace_ok = true;
+        }
+    }
+    check("DataModel.Workspace field", dm_workspace_ok, "");
 
     const uint64_t game_id = rdv<uint64_t>(real_datamodel + o.dm_game);
     const uint64_t place_id = rdv<uint64_t>(real_datamodel + o.dm_place);
@@ -2617,6 +2644,34 @@ int main(int argc, char** argv)
     // resolved slot so the next client version starts from the right place.
     root["Offsets"]["Workspace"]["CurrentCamera"] = o.ws_camera;
     root["Offsets"]["Player"]["ModelInstance"] = o.player_model;
+    root["Offsets"]["DataModel"]["Workspace"] = o.dm_workspace;
+
+    // Never re-emit third-party provider metadata carried in from the
+    // template dump, and keep the field count honest: only the values
+    // rewritten above (plus the structural checks in the validation pass)
+    // were verified against the live client. Everything else in the dump
+    // is template carry-over - say so loudly instead of implying a fully
+    // rediscovered dump.
+    root.erase("Discord");
+    root.erase("Source Code");
+    {
+        uint64_t total_fields = 0;
+        if (root.contains("Offsets") && root["Offsets"].is_object())
+        {
+            for (auto& ns_item : root["Offsets"].items())
+            {
+                if (!ns_item.value().is_object()) continue;
+                for (auto& field_item : ns_item.value().items())
+                {
+                    if (field_item.value().is_number()) ++total_fields;
+                }
+            }
+        }
+        root["Total Offsets"] = total_fields;
+        std::printf("\n[!] %llu offset fields in this dump; only %d structural checks ran live - "
+                    "fields not rewritten above are carried over from the template unverified.\n",
+            static_cast<unsigned long long>(total_fields), pass);
+    }
 
     // Structurally recover the Animator active-animation container slot and
     // persist it so the injector can read AnimationTrack instances without a

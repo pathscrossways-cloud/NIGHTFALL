@@ -1,7 +1,9 @@
 # Nightfall
 
-External Deepwoken suite for Roblox. No injection, no Lua executor, no remote
-calls — everything is read through the external SDK and drawn in a D3D11 overlay.
+External suite for Roblox with Deepwoken-focused features (the generic
+ESP/movement/lighting/explorer tools work in any Roblox game). No injection,
+no Lua executor, no remote calls — everything is read through the external
+SDK and drawn in a D3D11 overlay.
 
 The project is built around **self-maintaining distribution**: the binary and the
 offsets both update themselves, so a Roblox client update does not mean a manual

@@ -1,17 +1,10 @@
 #pragma once
 /* =============================================================
-/*                       theo's offsets
-/*                  https://offsets.imtheo.lol
-/* -------------------------------------------------------------
-/*  Dumped With     : RbxDumperV2
-/*  Source code     : https://git.imtheo.lol/theo/RbxDumperV2
-/*  Roblox Version  : version-2c6fd5e09aaf4cfa
-/*  Dumper Version  : 2.2.5
-/*  Dumped At       : 07:30 17/11/2026 (GMT)
+/*  Built-in offset defaults (fallback when offsets.json is missing
+/*  or invalid). Originally generated from a public third-party dump
+/*  for Roblox client version-2c6fd5e09aaf4cfa (0.748.0); the live
+/*  values are maintained by the local dumper - see OFFSETS.md.
 /*  Total Offsets   : 394
-/* -------------------------------------------------------------
-/*  Join the discord!
-/*  https://offsets.imtheo.lol/discord
 /* =============================================================
 */
 

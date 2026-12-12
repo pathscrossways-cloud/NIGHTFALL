@@ -11,8 +11,10 @@ param(
 #   tools\rebase-offsets.ps1 -Push        # rebase, install, commit and push
 #
 # The dumper attaches to RobloxPlayerBeta.exe (read-only), finds the
-# FakeDataModel/VisualEngine module pointers by scanning and validates every
-# stored offset against live game objects before anything is written.
+# FakeDataModel/VisualEngine module pointers by scanning and validates the
+# core offset set against live game objects before anything is written.
+# Fields outside that core set are carried over from the template dump
+# unverified (see OFFSETS.md "Coverage").
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot

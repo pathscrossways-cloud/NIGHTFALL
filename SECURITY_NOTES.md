@@ -2,11 +2,13 @@
 
 ## Result
 
-This build is Deepwoken-only: the old shooter modules (aimbot, silent aim,
-triggerbot, magic bullet, rapid fire, orbit, spinbot, desync, hitbox expander,
-hitsounds and hit tracers) have been removed from the source tree and the
-project file. The remaining combat code is external timing/input assistance for
-Deepwoken.
+This build runs in any Roblox game (generic ESP, movement, lighting and
+explorer features plus per-game detection in `gamesupport`), with
+Deepwoken-specific features as the primary focus: the old shooter modules
+(aimbot, silent aim, triggerbot, magic bullet, rapid fire, orbit, spinbot,
+desync, hitbox expander, hitsounds and hit tracers) have been removed from
+the source tree and the project file, and the remaining combat automation is
+external timing/input assistance, Deepwoken-shaped where it is game-specific.
 
 
 The archive does **not** contain a RAT. The original tree, the rebuilt sources and
@@ -17,8 +19,9 @@ Checked and ruled out:
 
 * no Discord/Telegram webhooks, C2 domains, paste sites or raw-IP callbacks
 * no general-purpose socket or HTTP stack. `WS2_32`, `WSOCK32`, `WININET` and
-  `URLMON` are absent. The only network import is `WINHTTP.dll`, used by the
-  opt-in offset updater described below (verified with `dumpbin /imports`)
+  `URLMON` are absent. The only network import is `WINHTTP.dll`, used by two
+  single-purpose paths: the opt-in offset updater and the binary self-updater,
+  both described below (verified with `dumpbin /imports`)
 * no persistence (Run keys, scheduled tasks, startup folder, services)
 * no browser, cookie, credential, clipboard or keystroke access
 * no injection into other processes, no remote thread creation, no `LoadLibrary`
@@ -29,8 +32,8 @@ Checked and ruled out:
 
 The two network entry points in the original source were already stubbed
 (`c_avatar_3d_api::http_get` returns an empty buffer and the mesh downloader
-returns `false`). They remain disabled. The offset updater is the only active
-network path.
+returns `false`). They remain disabled. The only active network paths are
+the offset updater and the binary self-updater, both over HTTPS via WINHTTP.
 
 ## Hardening applied in this build
 
@@ -44,12 +47,13 @@ network path.
    `PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_LIMITED_INFORMATION`.
    There is no `VirtualAllocEx` / `VirtualProtectEx` path, so
    `PROCESS_VM_OPERATION` was removed as well.
-4. **Single-purpose networking.** The only network import is `WINHTTP.dll`, used
-   by the offset updater. It performs the offset fetch over HTTPS (the latest
-   file, then a versioned fallback if needed), validates the JSON, and writes it
-   only when the version matches the running Roblox client. No data is uploaded,
-   no remote code is executed, and the Deepwoken module itself has no network
-   code.
+4. **Single-purpose networking.** The only network import is `WINHTTP.dll`,
+   used by two single-purpose paths: the offset updater (HTTPS fetch of the
+   latest file, then a versioned fallback if needed; validates the JSON and
+   writes it only when the version matches the running Roblox client) and the
+   binary self-updater (HTTPS fetch of `version.json`, then the Release exe
+   asset; see `SelfUpdate.hpp`). No data is uploaded by either, no remote code
+   is executed, and the Deepwoken module itself has no network code.
 5. **Distribution cleanup.** `.vs`, `build/`, the old intermediate directory and
    the machine-specific `claudeai.vcxproj.user` are excluded.
 6. **Console lifecycle.** The terminal is hidden only after menu/overlay setup
@@ -74,10 +78,17 @@ network path.
 
 ## Offset updater
 
-* Default endpoint: `https://offsets.imtheo.lol/offsets.json`.
+* Default endpoints are derived from the repository itself
+  (`source/claudeai/src/Offsets/UpdateConfig.hpp`): latest dump at
+  `https://raw.githubusercontent.com/pathscrossways-cloud/NIGHTFALL/main/offsets.json`,
+  with a pinned per-client fallback at
+  `.../version-<hash>/offsets.json`. Repository data is produced locally by
+  `tools/offsetdumper` (see `OFFSETS.md`); no third-party provider is used at
+  runtime. `offsets_provider_url` in `configs/external/config.json` can
+  override the derived latest URL.
 * Runs only when `offsets.json` is missing or its `"Roblox Version"` differs from
   the attached Roblox client.
-* Provider data is for the standard LIVE Roblox client; the exact-version check
+* Repository data is for the standard LIVE Roblox client; the exact-version check
   rejects other channels.
 * Direct HTTPS only; WinHTTP certificate validation is left enabled and redirects
   and proxy auto-discovery are disabled.

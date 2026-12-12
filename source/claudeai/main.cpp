@@ -143,7 +143,7 @@ int main(int argc, char** argv)
             printf("  HOW TO UPDATE MANUALLY:\n");
             printf("  1. Run: NIGHTFALL.exe --update-offsets\n");
             printf("  2. Or download offsets.json from\n");
-            printf("     https://offsets.imtheo.lol/offsets.json\n");
+            printf("     %s\n", update_config::OffsetsLatestUrl().c_str());
             printf("  3. Save it next to NIGHTFALL.exe and restart\n");
             printf("========================================\n");
             printf("\n");
@@ -163,7 +163,7 @@ int main(int argc, char** argv)
             printf("  HOW TO FIX:\n");
             printf("  1. Run: NIGHTFALL.exe --update-offsets\n");
             printf("  2. Or download offsets.json from\n");
-            printf("     https://offsets.imtheo.lol/offsets.json\n");
+            printf("     %s\n", update_config::OffsetsLatestUrl().c_str());
             printf("  3. Save it next to NIGHTFALL.exe and restart\n");
             printf("========================================\n");
             printf("\n");

@@ -17,7 +17,9 @@
 
 namespace OffsetUpdater {
 
-    inline constexpr const char* kDefaultProviderUrl = "https://offsets.imtheo.lol/offsets.json";
+    // No third-party default: when configs/external/config.json leaves
+    // offsets_provider_url empty, ProviderUrl() below uses the repo-hosted
+    // latest dump (update_config::OffsetsLatestUrl()).
     inline constexpr size_t kMaxResponseBytes = 2 * 1024 * 1024;
     struct Result {
         bool ok = false;

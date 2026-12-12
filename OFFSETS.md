@@ -30,6 +30,45 @@ that older dump, so its inline defaults are stale for 0.750; the daemon dump is
 what clients actually load, and `cache.cpp` heals the two volatile fields at
 runtime if the dump is unavailable.
 
+## Coverage (what the local dumper does not rediscover yet)
+
+The dumper rewrites only what it can structurally re-derive on the running
+client: the `FakeDataModel`/`VisualEngine` module pointers (validation scan),
+the auto-healed slots (`Workspace.CurrentCamera`, `Player.ModelInstance`,
+`DataModel.Workspace`), and — when the Animator is reachable — the
+`Animator.ActiveAnimations` container offset. Every other field in the dump
+is carried over from the template file unverified; the write is refused when
+any live validation check fails (unless `-Force`), and the dumper prints a
+carry-over warning with the field count. Known gaps, in the order they should
+be closed (each needs a live, in-world client to develop/validate against —
+do not guess values):
+
+1. **`TaskScheduler.Pointer`** (used by the FPS-cap feature,
+   `src/features/exploits/client/fpscaps.cpp`): scan module data qwords the
+   way `collect_module_pointers` finds `FakeDataModel`, score candidates by
+   `JobStart`/`JobEnd` bracketing readable job pointers, a sane `JobName`
+   string and a plausible `MaxFPS` double; persist the winning RVA.
+2. **`FFlagList.Pointer`** (`FFlags.hpp`, used by antiafk/freezeplayer):
+   same module-data scan, scored by a readable flag-name string table at the
+   candidate; requires regenerating/validating the generated table against
+   the live client, not just the pointer.
+3. **Loaded-but-unvalidated class fields** (`DataModel.JobId/PlaceVersion/
+   GameLoaded/ScriptContext`, `Humanoid.HumanoidState/ID`, `Player.UserId`,
+   `Primitive.Owner`, `VisualEngine.RenderView/FakeDataModel`,
+   `AnimationTrack.IsPlaying`, `Misc.AnimationId`, `Instance.Parent/This`):
+   add per-field live checks to the dumper's validation pass (known-object
+   pointer comparisons where a target instance is already resolved, sane-range
+   checks for scalars), and only then treat them as covered. A reflection
+   probe that enumerates class descriptors and emits `Class.Field = offset`
+   candidates would generalize this, but needs live sessions to calibrate.
+4. **Built-in `Offsets.hpp` defaults** are still the 0.748-generation table:
+   regenerate them from the newest validated dump (and fail the JSON-load
+   path closed instead of silently keeping stale defaults when a mismatch
+   was detected at attach time).
+
+Until those land, treat a fresh dump as "pointers + core fields verified,
+remainder carried" — not a fully rediscovered offset set.
+
 Refresh it with:
 
 ```powershell
@@ -37,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File tools\rebase-offsets.ps1
 ```
 
 `tools\sync-offsets.ps1` is kept as a thin wrapper around the same script
-(and still accepts `-FromProvider` to try the old `offsets.imtheo.lol` host).
+(no third-party provider fallback; the old provider host is retired).
 
 ## Network ownership
 
