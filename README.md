@@ -110,6 +110,11 @@ SECURITY_NOTES.md             threat model / safe-mode notes
 | Open / close menu | `INSERT` |
 | Panic (disable everything) | `END` |
 | Skip startup splash | `ESC` / left click |
+| Move the menu | Drag the title bar |
+
+The overlay is clipped to the Roblox client area: it follows the game window
+when it moves or resizes, stays click-through while the menu is closed, and
+sits idle/invisible when Roblox is minimized or another app has focus.
 
 ## Deepwoken combat automation
 

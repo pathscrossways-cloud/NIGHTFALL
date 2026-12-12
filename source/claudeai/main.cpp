@@ -8,6 +8,18 @@
 
 int main(int argc, char** argv)
 {
+    // Match the display's real pixel grid so the overlay lines up with the
+    // Roblox window on scaled (125%/150%/...) monitors instead of being
+    // bitmap-stretched and blurry.
+    if (HMODULE user32 = GetModuleHandleA("user32.dll"))
+    {
+        using set_dpi_context_fn = BOOL(WINAPI*)(HANDLE);
+        auto set_dpi_context = reinterpret_cast<set_dpi_context_fn>(
+            GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+        if (set_dpi_context)
+            set_dpi_context(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4))); // PER_MONITOR_AWARE_V2
+    }
+
     // Resolve configs/offsets relative to the exe, not the launch directory.
     {
         char exe_path[MAX_PATH]{};

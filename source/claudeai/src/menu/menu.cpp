@@ -67,6 +67,20 @@ namespace helper
 
 namespace
 {
+    // Keeps a floating window fully inside the overlay so it can never be
+    // stranded off-screen when the Roblox window is resized or moved.
+    void clamp_window_to_viewport()
+    {
+        const ImGuiIO& io = ImGui::GetIO();
+        const ImVec2 pos = ImGui::GetWindowPos();
+        const ImVec2 size = ImGui::GetWindowSize();
+        const float max_x = (std::max)(0.0f, io.DisplaySize.x - size.x);
+        const float max_y = (std::max)(0.0f, io.DisplaySize.y - size.y);
+        const ImVec2 clamped(std::clamp(pos.x, 0.0f, max_x), std::clamp(pos.y, 0.0f, max_y));
+        if (clamped.x != pos.x || clamped.y != pos.y)
+            ImGui::SetWindowPos(clamped);
+    }
+
     void draw_soft_shadow(ImDrawList* draw, const ImRect& bb, float rounding, float strength)
     {
         if (!draw)
@@ -970,7 +984,14 @@ void Menu::DrawMenu()
     if (!game::is_lumber_tycoon_2 && sidebar_page == 5)
         sidebar_page = 0;
 
-    ImGui::SetNextWindowSize(ImVec2(1120, 720), ImGuiCond_Once);
+    // Fit the window inside the Roblox client area so it stays usable in
+    // small/windowed games instead of spilling off the overlay.
+    const float available_w = io.DisplaySize.x > 1.0f ? io.DisplaySize.x : 1120.0f;
+    const float available_h = io.DisplaySize.y > 1.0f ? io.DisplaySize.y : 720.0f;
+    const ImVec2 menu_size(
+        (std::min)(1120.0f, (std::max)(560.0f, available_w - 20.0f)),
+        (std::min)(720.0f, (std::max)(400.0f, available_h - 20.0f)));
+    ImGui::SetNextWindowSize(menu_size, ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -980,6 +1001,8 @@ void Menu::DrawMenu()
 
     if (main_window)
     {
+        clamp_window_to_viewport();
+
         ImRect window_bb(ImGui::GetCurrentWindow()->Rect());
         ImDrawList* draw = ImGui::GetWindowDrawList();
 
@@ -1015,6 +1038,27 @@ void Menu::DrawMenu()
             k_text_muted,
             "EXTERNAL DEEPWOKEN SUITE");
 
+        // The window has no title bar, so make the header a drag handle.
+        {
+            static bool dragging = false;
+            static ImVec2 drag_offset{};
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+
+            ImGui::SetCursorScreenPos(window_bb.Min);
+            ImGui::InvisibleButton("##header_drag", ImVec2(
+                (std::max)(120.0f, window_bb.GetWidth() - 420.0f), header_height));
+
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+            {
+                dragging = true;
+                drag_offset = mouse - ImGui::GetWindowPos();
+            }
+            if (dragging && ImGui::IsMouseDown(ImGuiMouseButton_Left))
+                ImGui::SetWindowPos(mouse - drag_offset);
+            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+                dragging = false;
+        }
+
         const bool attached = memory->get_process_id() != 0;
         float pill_x = window_bb.Max.x - 16.0f;
 
@@ -1042,6 +1086,7 @@ void Menu::DrawMenu()
         if (ImGui::Button("HIDE", ImVec2(62.0f, 28.0f)))
         {
             render->running = false;
+            render->apply_window_style();
             m_bMenuVisible = false;
         }
         ImGui::PopStyleColor(3);
@@ -1854,7 +1899,9 @@ void Menu::DrawMenu()
 
     if (m_bExplorerWindowOpen)
     {
-        ImGui::SetNextWindowSize(ImVec2(800, 600), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(
+            (std::min)(800.0f, (std::max)(420.0f, io.DisplaySize.x - 20.0f)),
+            (std::min)(600.0f, (std::max)(300.0f, io.DisplaySize.y - 20.0f))), ImGuiCond_Always);
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -1864,6 +1911,7 @@ void Menu::DrawMenu()
 
         if (explorer_window)
         {
+            clamp_window_to_viewport();
             ImRect window_bb(ImGui::GetCurrentWindow()->Rect());
 
             if (ImGui::GetCurrentWindow()->Flags & ImGuiWindowFlags_NoBackground)
@@ -1975,8 +2023,10 @@ void Menu::DrawMenu()
     if (m_bPlayerListOpen)
     {
         settings::playerlist::enabled = true;
-        ImGui::SetNextWindowSize(ImVec2(750, 500), ImGuiCond_Once);
-        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f + 50, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(
+            (std::min)(750.0f, (std::max)(400.0f, io.DisplaySize.x - 20.0f)),
+            (std::min)(500.0f, (std::max)(300.0f, io.DisplaySize.y - 20.0f))), ImGuiCond_Always);
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
@@ -1985,6 +2035,7 @@ void Menu::DrawMenu()
 
         if (pl_window)
         {
+            clamp_window_to_viewport();
             ImRect window_bb(ImGui::GetCurrentWindow()->Rect());
             if (ImGui::GetCurrentWindow()->Flags & ImGuiWindowFlags_NoBackground)
             {

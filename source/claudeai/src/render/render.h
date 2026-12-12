@@ -27,6 +27,15 @@ struct detail_t {
 	HICON icon_small = nullptr;
 	std::string window_class_name = "NIGHTFALL";
 	std::string window_title = "NIGHTFALL";
+
+	// Bounds of the overlay, kept in sync with the Roblox client area so the
+	// overlay never covers the rest of the desktop.
+	int bounds_x = -1;
+	int bounds_y = -1;
+	int bounds_w = 0;
+	int bounds_h = 0;
+	bool bounds_valid = false;
+	bool click_through = true;
 };
 
 class render_t {
@@ -40,6 +49,12 @@ public:
 	void render_menu();
 	void render_visuals();
 	void end_render();
+
+	// Repositions/resizes the overlay to match the Roblox client area. Returns
+	// false when there is no valid target (Roblox closed or minimized).
+	bool update_bounds();
+	// Toggles click-through and topmost state based on menu visibility.
+	void apply_window_style();
 
 	bool create_device();
 	bool create_window();

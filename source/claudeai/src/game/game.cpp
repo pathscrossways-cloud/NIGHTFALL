@@ -9,16 +9,24 @@ HWND game::get_roblox_window()
 		return game::roblox_window;
 	}
 
-	HWND hwnd = FindWindowA(nullptr, "Roblox");
+	// The Roblox game window uses the "WINDOWSCLIENT" class. Fall back to
+	// the title and finally to a process scan, but always prefer a visible
+	// top-level window so we never target a hidden helper window.
+	HWND hwnd = FindWindowA("WINDOWSCLIENT", nullptr);
+	if (hwnd == nullptr)
+		hwnd = FindWindowA(nullptr, "Roblox");
 	if (hwnd == nullptr)
 	{
-		EnumWindows([](HWND hwnd, LPARAM lParam) -> BOOL
+		EnumWindows([](HWND candidate, LPARAM lParam) -> BOOL
 			{
+				if (!IsWindowVisible(candidate) || GetWindow(candidate, GW_OWNER) != nullptr)
+					return TRUE;
+
 				DWORD process_id = 0;
-				GetWindowThreadProcessId(hwnd, &process_id);
+				GetWindowThreadProcessId(candidate, &process_id);
 				if (process_id == memory->get_process_id())
 				{
-					*reinterpret_cast<HWND*>(lParam) = hwnd;
+					*reinterpret_cast<HWND*>(lParam) = candidate;
 					return FALSE;
 				}
 				return TRUE;

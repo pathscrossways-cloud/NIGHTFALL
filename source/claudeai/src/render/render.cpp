@@ -238,6 +238,101 @@ bool render_t::create_window()
 	return true;
 }
 
+// Keeps the overlay glued to the Roblox client area so it never covers the
+// rest of the desktop. Also resizes the swap chain so the image stays sharp
+// instead of being stretched when the Roblox window changes size.
+bool render_t::update_bounds()
+{
+	if (!detail->window)
+		return false;
+
+	HWND roblox = game::get_roblox_window();
+	if (!roblox || !IsWindow(roblox) || !IsWindowVisible(roblox) || IsIconic(roblox))
+	{
+		if (IsWindowVisible(detail->window))
+			ShowWindow(detail->window, SW_HIDE);
+		detail->bounds_valid = false;
+		return false;
+	}
+
+	RECT client{};
+	if (!GetClientRect(roblox, &client))
+		return false;
+
+	POINT top_left{ client.left, client.top };
+	if (!ClientToScreen(roblox, &top_left))
+		return false;
+
+	const int width = client.right - client.left;
+	const int height = client.bottom - client.top;
+	if (width < 64 || height < 64)
+		return false;
+
+	const bool moved = !detail->bounds_valid
+		|| detail->bounds_x != top_left.x
+		|| detail->bounds_y != top_left.y
+		|| detail->bounds_w != width
+		|| detail->bounds_h != height;
+
+	if (moved)
+	{
+		if (detail->swap_chain && detail->device_context)
+		{
+			detail->device_context->OMSetRenderTargets(0, nullptr, nullptr);
+			if (detail->render_target_view)
+			{
+				detail->render_target_view->Release();
+				detail->render_target_view = nullptr;
+			}
+
+			if (SUCCEEDED(detail->swap_chain->ResizeBuffers(0, static_cast<UINT>(width),
+				static_cast<UINT>(height), DXGI_FORMAT_UNKNOWN, 0)))
+			{
+				ID3D11Texture2D* back_buffer{ nullptr };
+				if (SUCCEEDED(detail->swap_chain->GetBuffer(0, IID_PPV_ARGS(&back_buffer))) && back_buffer)
+				{
+					detail->device->CreateRenderTargetView(back_buffer, nullptr, &detail->render_target_view);
+					back_buffer->Release();
+				}
+			}
+		}
+
+		SetWindowPos(detail->window, HWND_TOPMOST, top_left.x, top_left.y, width, height,
+			SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+
+		detail->bounds_x = top_left.x;
+		detail->bounds_y = top_left.y;
+		detail->bounds_w = width;
+		detail->bounds_h = height;
+		detail->bounds_valid = true;
+	}
+	else if (!IsWindowVisible(detail->window))
+	{
+		ShowWindow(detail->window, SW_SHOWNOACTIVATE);
+	}
+
+	return true;
+}
+
+// The overlay must be click-through while hidden so the game keeps receiving
+// mouse input, and must capture input while the menu is open. Previously the
+// WS_EX_TRANSPARENT flag was never removed, which made the menu unusable.
+void render_t::apply_window_style()
+{
+	if (!detail->window)
+		return;
+
+	LONG_PTR ex_style = WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TOPMOST;
+	const bool click_through = !running;
+	if (click_through)
+		ex_style |= WS_EX_TRANSPARENT;
+
+	detail->click_through = click_through;
+	SetWindowLongPtrA(detail->window, GWL_EXSTYLE, ex_style);
+	SetWindowPos(detail->window, HWND_TOPMOST, 0, 0, 0, 0,
+		SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
 bool render_t::create_device()
 {
 	DXGI_SWAP_CHAIN_DESC swap_chain_desc{};
@@ -502,6 +597,10 @@ void render_t::start_render()
 		SetWindowDisplayAffinity(detail->window, WDA_NONE);
 	}
 
+	// Follow the Roblox window before the frame starts so ImGui sees the
+	// correct display size and the overlay stays confined to the game.
+	update_bounds();
+
 	ImGui_ImplDX11_NewFrame();
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
@@ -513,14 +612,22 @@ void render_t::start_render()
 	if (GetAsyncKeyState(settings::menu::menu_keybind) & 1)
 	{
 		running = !running;
+		apply_window_style();
 
 		if (running)
 		{
-			SetWindowLong(detail->window, GWL_EXSTYLE, WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT);
+			// Let the menu take keyboard focus while it is open.
+			if (GetForegroundWindow() == game::get_roblox_window())
+				SetForegroundWindow(detail->window);
 		}
 		else
 		{
-			SetWindowLong(detail->window, GWL_EXSTYLE, WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_LAYERED);
+			// Hand focus back to the game when the menu closes, but only if
+			// the overlay itself was focused and the game is still on screen.
+			HWND roblox = game::get_roblox_window();
+			if (roblox && IsWindowVisible(roblox) && !IsIconic(roblox)
+				&& GetForegroundWindow() == detail->window)
+				SetForegroundWindow(roblox);
 		}
 
 		Menu::m_bMenuVisible = running;
