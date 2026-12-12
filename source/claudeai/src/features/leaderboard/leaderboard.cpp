@@ -154,6 +154,93 @@ namespace leaderboard
 			return {};
 		}
 
+		// PR script path: local PlayerGui > LeaderboardGui > MainFrame >
+		// ScrollingFrame > PlayerFrame (row) > PlayerFrame > Player (label).
+		// PR matches players by the first whitespace token of the label text.
+		// Live-probe finding: label texts are DISPLAY names, which do not
+		// exist in Player instance memory on this client (only usernames
+		// do), so text matching only hits players whose display == username.
+		// Fallback: when row count == player count, unmatched rows map by
+		// creation/join order (rows are appended in join order by the
+		// leaderboard script; the cache snapshot preserves the same order).
+		bool collect_pr_rows(const std::vector<cache::entity_t>& players,
+			std::vector<std::pair<rbx::instance_t, std::string>>& out)
+		{
+			if (game::local_player.address == 0)
+				return false;
+			try
+			{
+				rbx::instance_t gui = game::local_player.find_first_child("PlayerGui");
+				if (gui.address == 0)
+					gui = game::local_player.find_first_child_by_class("PlayerGui");
+				if (gui.address == 0)
+					return false;
+				rbx::instance_t scroll = gui.find_first_child("LeaderboardGui");
+				if (scroll.address == 0)
+					return false;
+				scroll = scroll.find_first_child("MainFrame");
+				if (scroll.address == 0)
+					return false;
+				scroll = scroll.find_first_child("ScrollingFrame");
+				if (scroll.address == 0)
+					return false;
+
+				std::vector<rbx::instance_t> all_rows;
+				std::vector<char> row_matched;
+				for (const rbx::instance_t& row : scroll.get_children())
+				{
+					if (row.get_name() != "PlayerFrame")
+						continue;
+					const std::size_t row_idx = all_rows.size();
+					all_rows.push_back(row);
+					row_matched.push_back(0);
+
+					rbx::instance_t inner = row.find_first_child("PlayerFrame");
+					if (inner.address == 0)
+						inner = row;
+					rbx::instance_t label = inner.find_first_child("Player");
+					if (label.address == 0)
+						label = inner;
+					bool visible = true;
+					try { visible = memory->read<std::uint8_t>(label.address + Offsets::GuiObject::Visible) != 0; } catch (...) {}
+					if (!visible)
+						continue;
+					const std::string text = trimmed(memory->read_string(label.address + Offsets::GuiObject::Text));
+					if (text.empty())
+						continue;
+					const std::string first = text.substr(0, text.find(' '));
+					for (const auto& e : players)
+					{
+						if (first == e.name || first == e.display_name || text_matches_player(text, e))
+						{
+							// Hitbox position comes from the row TextButton (PR semantics:
+							// the row itself is the clickable), label only identifies the player.
+							out.emplace_back(row, e.name);
+							row_matched[row_idx] = 1;
+							break;
+						}
+					}
+				}
+
+				if (all_rows.size() == players.size())
+				{
+					for (std::size_t i = 0; i < all_rows.size(); ++i)
+					{
+						if (row_matched[i])
+							continue;
+						const std::string& cand = players[i].name;
+						bool used = false;
+						for (const auto& m : out)
+							if (m.second == cand) { used = true; break; }
+						if (!used)
+							out.emplace_back(all_rows[i], cand);
+					}
+				}
+			}
+			catch (...) { return false; }
+			return !out.empty();
+		}
+
 		bool client_origin(POINT& origin, float& width, float& height)
 		{
 			HWND roblox = game::get_roblox_window();
@@ -209,13 +296,22 @@ namespace leaderboard
 			}
 
 			std::vector<std::pair<rbx::instance_t, std::string>> matches;
-			for (const auto& root : roots)
+			// PR-script path first (exact LeaderboardGui rows); generic
+			// whole-tree label walk only as fallback.
+			if (!collect_pr_rows(players, matches))
 			{
-				rbx::instance_t container = find_playerlist_container(root);
-				collect_labels(container.address != 0 ? container : root,
-					container.address != 0 ? 8 : 6, players, matches);
-				if (!matches.empty())
-					break;
+				for (const auto& root : roots)
+				{
+					rbx::instance_t container = find_playerlist_container(root);
+					collect_labels(container.address != 0 ? container : root,
+						container.address != 0 ? 8 : 6, players, matches);
+					if (!matches.empty())
+						break;
+				}
+			}
+			else if (std::string(root_source) == "none")
+			{
+				root_source = "PlayerGui/LeaderboardGui";
 			}
 			if (matches.empty())
 				return;

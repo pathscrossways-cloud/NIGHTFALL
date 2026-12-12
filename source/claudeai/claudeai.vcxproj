@@ -234,7 +234,6 @@
     <ClCompile Include="src\features\movement\speed\speed.cpp" />
     <ClCompile Include="src\features\exploits\headless\headless.cpp" />
     <ClCompile Include="src\features\exploits\korblox\korblox.cpp" />
-    <ClCompile Include="src\features\movement\noclip\noclip.cpp" />
     <ClCompile Include="src\features\esp\esp.cpp" />
     <ClCompile Include="src\features\esp\parser\meshparser.cpp" />
     <ClCompile Include="src\memory\memory.cpp" />
@@ -398,7 +397,6 @@
     <ClInclude Include="src\features\movement\speed\speed.h" />
     <ClInclude Include="src\features\exploits\headless\headless.h" />
     <ClInclude Include="src\features\exploits\korblox\korblox.h" />
-    <ClInclude Include="src\features\movement\noclip\noclip.h" />
     <ClInclude Include="src\features\esp\esp.h" />
     <ClInclude Include="src\features\esp\parser\meshparser.h" />
     <ClInclude Include="src\features\deepwoken\deepwoken.h" />

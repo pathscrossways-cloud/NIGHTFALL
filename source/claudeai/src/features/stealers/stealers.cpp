@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <memory/memory.h>
@@ -224,7 +225,21 @@ namespace stealers
 		{
 			std::error_code ec;
 			std::filesystem::create_directories("Stealers", ec);
-			const std::string path = "Stealers/" + sanitize_filename(username) + "-" + kind + ".txt";
+			std::string path;
+			if (std::string(kind) == "build")
+			{
+				// Script-style: Stealers/<Month DD YYYY> <user> Stolen Build.txt
+				char date_buf[32]{};
+				const std::time_t now = std::time(nullptr);
+				std::tm tm{};
+				localtime_s(&tm, &now);
+				std::strftime(date_buf, sizeof(date_buf), "%B %d %Y", &tm);
+				path = "Stealers/" + std::string(date_buf) + " " + sanitize_filename(username) + " Stolen Build.txt";
+			}
+			else
+			{
+				path = "Stealers/" + sanitize_filename(username) + "-" + kind + ".txt";
+			}
 			std::ofstream file(path, std::ios::trunc);
 			if (!file)
 				return false;

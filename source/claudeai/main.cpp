@@ -383,7 +383,6 @@ int main(int argc, char** argv)
     }
 
     std::thread(AutoRescanHandler).detach();
-    std::thread(movement::noclip::run).detach();
     std::thread(movement::run).detach();
     std::thread(exploits::headless::run).detach();
     std::thread(exploits::korblox::run).detach();
@@ -435,6 +434,11 @@ int main(int argc, char** argv)
         std::cin.get();
         return 1;
     }
+
+    // Loading finished: hide the startup console (prints still go to it if the
+    // window is reshown; loader log capture is unaffected after this point).
+    if (HWND console_wnd = GetConsoleWindow())
+        ShowWindow(console_wnd, SW_HIDE);
 
 
     static auto last_pid_check = std::chrono::steady_clock::now();

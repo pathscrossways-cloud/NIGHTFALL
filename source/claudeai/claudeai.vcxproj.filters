@@ -138,9 +138,6 @@
     <ClCompile Include="src\features\exploits\korblox\korblox.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\features\movement\noclip\noclip.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="ext\imgui\addons\imgui_notification.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -627,9 +624,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\features\exploits\korblox\korblox.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\movement\noclip\noclip.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ext\font\arial.h">

@@ -236,7 +236,6 @@ namespace modnotifier
 						" userid=" + std::to_string(e.userid) +
 						" rank=" + db_rank + " source=db");
 					queue_toast(e.name, db_rank, e.userid);
-					MessageBeep(MB_ICONEXCLAMATION);
 					continue;
 				}
 
@@ -265,7 +264,6 @@ namespace modnotifier
 						" userid=" + std::to_string(e.userid) +
 						" rank=" + api_rank + " source=groups-api");
 					queue_toast(e.name, api_rank, e.userid);
-					MessageBeep(MB_ICONEXCLAMATION);
 				}
 				else
 				{

@@ -33,7 +33,6 @@ function Write-Log([string]$text)
 function Write-Step([string]$text)
 {
     Write-Host ""
-    Write-Host "==> $text" -ForegroundColor Cyan
     Write-Log "==> $text"
 }
 
@@ -277,7 +276,15 @@ $launchArgs = @()
 if ($downloadedLatest) { $launchArgs = @('--no-update') }
 Write-Step "Launching NIGHTFALL"
 Write-Log "launch binary: $launchExe args: $($launchArgs -join ' ')"
-Start-Process -FilePath $launchExe -ArgumentList $launchArgs -WorkingDirectory (Split-Path $launchExe -Parent)
+if ($launchArgs.Count -gt 0)
+{
+    Start-Process -FilePath $launchExe -ArgumentList $launchArgs -WorkingDirectory (Split-Path $launchExe -Parent)
+}
+else
+{
+    # PS 5.1 rejects an empty -ArgumentList array; launch without the parameter.
+    Start-Process -FilePath $launchExe -WorkingDirectory (Split-Path $launchExe -Parent)
+}
 
 Start-Sleep -Seconds 3
 $proc = Get-Process NIGHTFALL -ErrorAction SilentlyContinue

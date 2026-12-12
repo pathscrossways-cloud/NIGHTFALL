@@ -203,7 +203,7 @@ namespace Offsets {
         inline uintptr_t Rotation = 0xd0;
         inline uintptr_t ScreenGui_Enabled = 0x40d;
         inline uintptr_t Size = 0x2c8;
-        inline uintptr_t Text = 0xa30;
+        inline uintptr_t Text = 0x7d0;
         inline uintptr_t TextColor3 = 0xae0;
         inline uintptr_t Visible = 0x730;
         inline uintptr_t ZIndex = 0x33c;

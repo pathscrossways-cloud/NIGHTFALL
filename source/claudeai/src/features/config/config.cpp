@@ -334,6 +334,7 @@ namespace config
 
 		ss << "  \"menu\": {\n";
 		write_string(ss, "menu_keybind", keybind::get_key_name(settings::menu::menu_keybind));
+		write_bool(ss, "streamproof", settings::menu::streamproof);
 		ss << "  },\n";
 
 		ss << "  \"visuals\": {\n";
@@ -420,10 +421,6 @@ namespace config
 		write_int(ss, "keybind", settings::movement::flyhack::keybind);
 		write_int(ss, "activation_mode", settings::movement::flyhack::activation_mode);
 		ss << "    },\n";
-		ss << "    \"noclip\": {\n";
-		write_bool(ss, "enabled", settings::movement::noclip::enabled);
-		write_int(ss, "keybind", settings::movement::noclip::keybind);
-		ss << "    },\n";
 		ss << "    \"no_fall\": {\n";
 		write_bool(ss, "enabled", settings::movement::no_fall::enabled);
 		ss << "    },\n";
@@ -479,6 +476,7 @@ namespace config
 	void reset_to_defaults()
 	{
 		settings::menu::menu_keybind = VK_INSERT;
+		settings::menu::streamproof = false;
 
 		settings::visuals::enable_enemies = false;
 		settings::visuals::enable_client = false;
@@ -558,8 +556,6 @@ namespace config
 		settings::movement::flyhack::keybind = 0;
 		settings::movement::flyhack::activation_mode = 0; // toggle (Phase E default)
 
-		settings::movement::noclip::enabled = false;
-		settings::movement::noclip::keybind = 0;
 		settings::movement::no_fall::enabled = false;
 
 
@@ -633,6 +629,7 @@ namespace config
 			{
 				settings::menu::menu_keybind = read_int(menu_section, "menu_keybind", settings::menu::menu_keybind);
 			}
+			settings::menu::streamproof = read_bool(menu_section, "streamproof", settings::menu::streamproof);
 		}
 
 		if (!visuals_section.empty())
@@ -730,14 +727,6 @@ namespace config
 			settings::movement::flyhack::speed = read_float(flyhack_section, "speed", settings::movement::flyhack::speed);
 			settings::movement::flyhack::keybind = read_int(flyhack_section, "keybind", settings::movement::flyhack::keybind);
 			settings::movement::flyhack::activation_mode = read_int(flyhack_section, "activation_mode", settings::movement::flyhack::activation_mode);
-		}
-
-		std::string noclip_section = extract_section(movement_section, "noclip");
-		if (!noclip_section.empty())
-		{
-			settings::movement::noclip::enabled = read_bool(noclip_section, "enabled", settings::movement::noclip::enabled);
-			// Absent in old configs -> keeps reset default 0 (unbound).
-			settings::movement::noclip::keybind = read_int(noclip_section, "keybind", settings::movement::noclip::keybind);
 		}
 
 		std::string no_fall_section = extract_section(movement_section, "no_fall");

@@ -2695,6 +2695,149 @@ int main(int argc, char** argv)
         }
     }
 
+    // GuiObject.Text + Player.DisplayName structural discovery.
+    // Stage 1: leaderboard Player labels carry player display names as
+    // std::string properties. The Text field offset is the one whose string
+    // value differs on (almost) every label — voted by distinct values, so
+    // constant strings (instance name, locale) cannot win spuriously.
+    // Stage 2: with label texts known, scan Player instances for the same
+    // strings to locate the true DisplayName field offset (the template's
+    // Player.DisplayName slot actually holds the username on this client).
+    {
+        const uint64_t pgui = is_ptr(local_player) ? child_by_name(local_player, "PlayerGui", o) : 0;
+        const uint64_t lb = pgui ? child_by_name(pgui, "LeaderboardGui", o) : 0;
+        const uint64_t mf = lb ? child_by_name(lb, "MainFrame", o) : 0;
+        const uint64_t scroll = mf ? child_by_name(mf, "ScrollingFrame", o) : 0;
+        std::vector<uint64_t> labels;
+        if (is_ptr(scroll))
+        {
+            for (uint64_t row : children(scroll, o))
+            {
+                if (instance_name(row, o) != "PlayerFrame")
+                    continue;
+                uint64_t inner = child_by_name(row, "PlayerFrame", o);
+                if (!is_ptr(inner))
+                    inner = row;
+                const uint64_t label = child_by_name(inner, "Player", o);
+                if (is_ptr(label))
+                    labels.push_back(label);
+            }
+        }
+
+        auto printable = [](const std::string& s) {
+            if (s.size() < 3 || s.size() > 64)
+                return false;
+            for (unsigned char c : s)
+                if (c < 32 || c > 126)
+                    return false;
+            return true;
+        };
+
+        uint64_t text_off = 0;
+        if (!labels.empty())
+        {
+            struct vote_t { uint64_t off; int votes; std::vector<std::string> distinct; };
+            std::vector<vote_t> votes;
+            for (uint64_t label : labels)
+            {
+                const std::string own_name = instance_name(label, o);
+                for (uint64_t off = 0; off < 0x1000; off += 8)
+                {
+                    const std::string s = read_std_string(label + off);
+                    if (!printable(s) || s == own_name)
+                        continue;
+                    bool bumped = false;
+                    for (auto& v : votes)
+                    {
+                        if (v.off != off)
+                            continue;
+                        ++v.votes;
+                        bool seen = false;
+                        for (const auto& d : v.distinct)
+                            if (d == s) { seen = true; break; }
+                        if (!seen)
+                            v.distinct.push_back(s);
+                        bumped = true;
+                        break;
+                    }
+                    if (!bumped)
+                        votes.push_back({ off, 1, { s } });
+                }
+            }
+            int best_score = -1;
+            for (const auto& v : votes)
+            {
+                const int distinct = static_cast<int>(v.distinct.size());
+                const int need = static_cast<int>((labels.size() * 3) / 5);
+                if (v.votes >= need && distinct >= 3 && distinct > best_score)
+                {
+                    best_score = distinct;
+                    text_off = v.off;
+                }
+            }
+        }
+
+        if (text_off != 0)
+        {
+            root["Offsets"]["GuiObject"]["Text"] = text_off;
+            std::printf("[+] GuiObject::Text discovered at 0x%llx (%zu labels)\n",
+                static_cast<unsigned long long>(text_off), labels.size());
+
+            // Stage 2: true DisplayName offset inside Player instances.
+            std::vector<std::string> label_texts;
+            for (uint64_t label : labels)
+            {
+                std::string s = read_std_string(label + text_off);
+                if (!s.empty())
+                    label_texts.push_back(s);
+            }
+            std::vector<std::pair<uint64_t, int>> dvotes;
+            if (is_ptr(players) && !label_texts.empty())
+            {
+                for (uint64_t pl : children(players, o))
+                {
+                    if (class_name(pl, o) != "Player")
+                        continue;
+                    for (uint64_t off = 0; off < 0x8000; off += 8)
+                    {
+                        const std::string s = read_std_string(pl + off);
+                        if (s.empty())
+                            continue;
+                        bool known = false;
+                        for (const auto& lt : label_texts)
+                            if (s == lt) { known = true; break; }
+                        if (!known)
+                            continue;
+                        bool bumped = false;
+                        for (auto& v : dvotes)
+                            if (v.first == off) { ++v.second; bumped = true; break; }
+                        if (!bumped)
+                            dvotes.emplace_back(off, 1);
+                        break; // one matching string per player is enough
+                    }
+                }
+            }
+            uint64_t best_disp = 0;
+            int best_dvotes = 0;
+            for (const auto& v : dvotes)
+                if (v.second > best_dvotes) { best_dvotes = v.second; best_disp = v.first; }
+            if (best_disp != 0 && best_dvotes >= 2)
+            {
+                root["Offsets"]["Player"]["DisplayName"] = best_disp;
+                std::printf("[+] Player::DisplayName discovered at 0x%llx (%d player votes)\n",
+                    static_cast<unsigned long long>(best_disp), best_dvotes);
+            }
+            else
+            {
+                std::printf("[!] Player::DisplayName discovery inconclusive (votes=%d)\n", best_dvotes);
+            }
+        }
+        else
+        {
+            std::printf("[!] GuiObject::Text discovery inconclusive (%zu labels) - template value kept\n", labels.size());
+        }
+    }
+
     std::ofstream out(write_path, std::ios::binary | std::ios::trunc);
     if (!out.is_open())
     {

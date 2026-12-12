@@ -1,6 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 
 #include "deepwoken.h"
+#include <features/stealers/stealers.h>
 #include "anim_times.hpp"
 
 #include <windows.h>
@@ -1097,14 +1098,14 @@ namespace
 				math::vector3 velocity = memory->read<math::vector3>(
 					primitive + Offsets::Primitive::AssemblyLinearVelocity);
 
-				if (std::isfinite(velocity.y) && velocity.y < -55.0f)
+				if (std::isfinite(velocity.y) && velocity.y < -12.0f)
 				{
-					// Kill lethal fall speed but leave normal jumps alone.
+					// Prevent fall-velocity buildup (PR no_fall semantics), clamped
+					// every tick while descending fast — not throttled bursts.
 					velocity.y = -12.0f;
 					memory->write<math::vector3>(
 						primitive + Offsets::Primitive::AssemblyLinearVelocity,
 						velocity);
-					g_next_no_fall = now + static_cast<std::uint64_t>(random_int(45, 80));
 				}
 			}
 		}
@@ -2332,6 +2333,48 @@ namespace deepwoken
 			ImAdd::SliderInt("Assassinate Cooldown", &settings::deepwoken::assassinate_cooldown_ms, 1000, 15000, "%d ms");
 			keybind::keybind_selector("Execute Key", &settings::deepwoken::assassinate_key);
 		}
+		ImGui::Separator();
+		ImGui::TextDisabled("Stealers (act on the player you are spectating via the in-game leaderboard)");
+		{
+			cache::entity_t sel{};
+			bool found = false;
+			if (settings::playerlist::is_spectating && !settings::playerlist::spectate_target_name.empty())
+			{
+				std::lock_guard<std::mutex> lock(cache::mtx);
+				for (const auto& e : cache::cached_players)
+				{
+					if (e.name == settings::playerlist::spectate_target_name) { sel = e; found = true; break; }
+				}
+			}
+			if (!found)
+			{
+				ImGui::TextDisabled("Spectate someone via the in-game leaderboard first");
+			}
+			else
+			{
+				if (ImAdd::ButtonAccent("Steal Build", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
+				{
+					try
+					{
+						const std::string report = stealers::steal_build_report(sel);
+						stealers::write_report_file(sel.name, "build", report);
+						ImGui::SetClipboardText(report.c_str());
+					}
+					catch (...) {}
+				}
+				if (ImAdd::ButtonAccent("Steal Hair ID", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
+				{
+					try
+					{
+						const std::string report = stealers::steal_hair_report(sel);
+						stealers::write_report_file(sel.name, "hair", report);
+						ImGui::SetClipboardText(report.c_str());
+					}
+					catch (...) {}
+				}
+			}
+		}
+
 	}
 
 	// Visuals-page Deepwoken ESP section (was draw_menu subtab 1).

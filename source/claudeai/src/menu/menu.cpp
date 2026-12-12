@@ -368,14 +368,14 @@ namespace
         style.FrameBorderSize = 0.0f;
         style.PopupBorderSize = 1.0f;
 
-        style.WindowPadding = ImVec2(12.0f, 12.0f);
-        style.ChildPadding = ImVec2(10.0f, 10.0f);
-        style.FramePadding = ImVec2(7.0f, 5.0f);
+        style.WindowPadding = ImVec2(8.0f, 8.0f);
+        style.ChildPadding = ImVec2(8.0f, 8.0f);
+        style.FramePadding = ImVec2(6.0f, 4.0f);
         style.CellPadding = ImVec2(3.0f, 3.0f);
-        style.ItemSpacing = ImVec2(9.0f, 8.0f);
-        style.ItemInnerSpacing = ImVec2(6.0f, 6.0f);
+        style.ItemSpacing = ImVec2(7.0f, 5.0f);
+        style.ItemInnerSpacing = ImVec2(4.0f, 4.0f);
         style.WindowMinSize = ImVec2(0.0f, 0.0f);
-        style.ScrollbarSize = 7.0f;
+        style.ScrollbarSize = 6.0f;
         style.GrabMinSize = 10.0f;
 
         // Palette - near-black plum surfaces with violet / orchid accents.
@@ -476,7 +476,6 @@ void Menu::HandlePanicKey()
 
     if (is_down && !was_down)
     {
-        settings::movement::noclip::enabled = false;
         settings::movement::no_fall::enabled = false;
         settings::movement::speedhack::enabled = false;
         settings::movement::flyhack::enabled = false;
@@ -491,10 +490,10 @@ void Menu::HandlePanicKey()
 void Menu::DrawMenu()
 {
     static bool m_bMainWindowOpen = true;
-    static bool m_bPlayerListOpen = false;
     static int sidebar_page = 0;
     ImGuiStyle& style = ImGui::GetStyle();
-    ImGuiIO& io = ImGui::GetIO(); (void)io;
+    ImGuiIO& io = ImGui::GetIO();
+    io.FontGlobalScale = 0.92f; // slim interface: slightly smaller text everywhere
 
     m_bMenuVisible = m_bMainWindowOpen && render->running;
     if (!m_bMainWindowOpen)
@@ -508,8 +507,8 @@ void Menu::DrawMenu()
     const float available_w = io.DisplaySize.x > 1.0f ? io.DisplaySize.x : 1120.0f;
     const float available_h = io.DisplaySize.y > 1.0f ? io.DisplaySize.y : 720.0f;
     const ImVec2 menu_size(
-        (std::max)(420.0f, (std::min)(1120.0f, available_w - 20.0f)),
-        (std::max)(300.0f, (std::min)(720.0f, available_h - 20.0f)));
+        (std::max)(380.0f, (std::min)(760.0f, available_w - 20.0f)),
+        (std::max)(280.0f, (std::min)(560.0f, available_h - 20.0f)));
     ImGui::SetNextWindowSize(menu_size, ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
 
@@ -530,7 +529,7 @@ void Menu::DrawMenu()
         draw->AddCircleFilled(ImVec2(window_bb.Max.x - 30.0f, window_bb.Min.y + 8.0f), 170.0f, IM_COL32(98, 57, 184, 18), 64);
         draw->AddRect(window_bb.Min, window_bb.Max, ImGui::GetColorU32(ImGuiCol_Border), 14.0f, 0, 1.0f);
 
-        const float header_height = 66.0f;
+        const float header_height = 46.0f;
         draw->AddRectFilled(
             window_bb.Min,
             ImVec2(window_bb.Max.x, window_bb.Min.y + header_height),
@@ -544,16 +543,16 @@ void Menu::DrawMenu()
 
         draw_nav_icon(
             draw,
-            ImVec2(window_bb.Min.x + 33.0f, window_bb.Min.y + 33.0f),
-            24.0f,
+            ImVec2(window_bb.Min.x + 24.0f, window_bb.Min.y + 23.0f),
+            20.0f,
             nav_icon::moon,
             k_accent,
             IM_COL32(12, 9, 20, 255));
-        draw_wordmark(draw, ImVec2(window_bb.Min.x + 55.0f, window_bb.Min.y + 14.0f), PROJECT_NAME, 1.02f);
+        draw_wordmark(draw, ImVec2(window_bb.Min.x + 44.0f, window_bb.Min.y + 5.0f), PROJECT_NAME, 0.9f);
         draw->AddText(
             ImGui::GetFont(),
             ImGui::GetFontSize() * 0.66f,
-            ImVec2(window_bb.Min.x + 57.0f, window_bb.Min.y + 41.0f),
+            ImVec2(window_bb.Min.x + 46.0f, window_bb.Min.y + 26.0f),
             k_text_muted,
             "EXTERNAL DEEPWOKEN SUITE");
 
@@ -565,7 +564,7 @@ void Menu::DrawMenu()
 
             ImGui::SetCursorScreenPos(window_bb.Min);
             ImGui::InvisibleButton("##header_drag", ImVec2(
-                (std::max)(120.0f, window_bb.GetWidth() - 420.0f), header_height));
+                (std::max)(120.0f, window_bb.GetWidth() - 300.0f), header_height));
 
             if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
             {
@@ -585,33 +584,33 @@ void Menu::DrawMenu()
         const char* attach_text = attached ? "ATTACHED" : "WAITING";
         const float attach_width = ImGui::CalcTextSize(attach_text).x + 30.0f;
         pill_x -= attach_width;
-        status_pill(draw, ImVec2(pill_x, window_bb.Min.y + 22.0f), attach_text, attached ? k_success : k_warning);
+        status_pill(draw, ImVec2(pill_x, window_bb.Min.y + 13.0f), attach_text, attached ? k_success : k_warning);
 
-        ImGui::SetCursorScreenPos(ImVec2(pill_x - 144.0f, window_bb.Min.y + 19.0f));
+        ImGui::SetCursorScreenPos(ImVec2(pill_x - 144.0f, window_bb.Min.y + 9.0f));
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(IM_COL32(31, 24, 47, 255)));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(IM_COL32(46, 35, 70, 255)));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(IM_COL32(60, 46, 88, 255)));
-        if (ImGui::Button("HIDE", ImVec2(62.0f, 28.0f)))
+        if (ImGui::Button("HIDE", ImVec2(62.0f, 26.0f)))
         {
             render->running = false;
             render->apply_window_style();
             m_bMenuVisible = false;
         }
         ImGui::SameLine(0.0f, 6.0f);
-        if (ImGui::Button("EXIT", ImVec2(62.0f, 28.0f)))
+        if (ImGui::Button("EXIT", ImVec2(62.0f, 26.0f)))
             settings::menu::shutdown_requested = true;
         ImGui::PopStyleColor(3);
 
-        const float sidebar_width = std::clamp(window_bb.GetWidth() * 0.23f, 188.0f, 248.0f);
-        const float body_top = window_bb.Min.y + header_height + 10.0f;
-        const float body_height = window_bb.Max.y - body_top - 12.0f;
+        const float sidebar_width = std::clamp(window_bb.GetWidth() * 0.21f, 132.0f, 176.0f);
+        const float body_top = window_bb.Min.y + header_height + 8.0f;
+        const float body_height = window_bb.Max.y - body_top - 8.0f;
 
-        ImGui::SetCursorScreenPos(ImVec2(window_bb.Min.x + 12.0f, body_top));
+        ImGui::SetCursorScreenPos(ImVec2(window_bb.Min.x + 8.0f, body_top));
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::ColorConvertU32ToFloat4(k_sidebar_bg));
         ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(IM_COL32(41, 32, 62, 255)));
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 14.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 12.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
         ImGui::BeginChild("##sidebar", ImVec2(sidebar_width, body_height), ImGuiChildFlags_Borders);
         {
             const float item_width = ImGui::GetContentRegionAvail().x;
@@ -624,11 +623,9 @@ void Menu::DrawMenu()
                 sidebar_page = 1;
             if (sidebar_item("##nav_settings", "Settings", nav_icon::sliders, sidebar_page == 2, item_width))
                 sidebar_page = 2;
-            if (sidebar_item("##nav_players", "Players", nav_icon::users, m_bPlayerListOpen, item_width))
-                m_bPlayerListOpen = !m_bPlayerListOpen;
 
-            const float footer_height = 58.0f;
-            const float footer_bottom_aligned_y = ImGui::GetWindowHeight() - footer_height - 12.0f;
+            const float footer_height = 34.0f;
+            const float footer_bottom_aligned_y = ImGui::GetWindowHeight() - footer_height - 8.0f;
             ImGui::SetCursorPosY((std::max)(ImGui::GetCursorPosY() + 8.0f, footer_bottom_aligned_y));
             const ImVec2 footer_pos = ImGui::GetCursorScreenPos();
             const ImVec2 footer_size(ImGui::GetContentRegionAvail().x, footer_height);
@@ -650,9 +647,10 @@ void Menu::DrawMenu()
                 const int session_seconds = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(
                     std::chrono::steady_clock::now() - session_start).count());
                 char telemetry[96];
-                snprintf(telemetry, sizeof(telemetry), "%s  %.0f FPS  %02d:%02d  v%s",
-                    game::is_deepwoken ? "Deepwoken" : "Roblox",
-                    io.Framerate, session_seconds / 60, session_seconds % 60, PROJECT_VERSION);
+                snprintf(telemetry, sizeof(telemetry), "%s %.0fFPS v%s",
+                    game::is_deepwoken ? "DW" : "RB",
+                    io.Framerate, PROJECT_VERSION);
+                (void)session_seconds;
                 const ImVec2 telemetry_size = ImGui::CalcTextSize(telemetry);
                 sidebar_draw->AddText(
                     ImGui::GetFont(),
@@ -668,10 +666,10 @@ void Menu::DrawMenu()
         ImGui::PopStyleVar(3);
         ImGui::PopStyleColor(2);
 
-        const float content_x = window_bb.Min.x + 12.0f + sidebar_width + 12.0f;
-        const float content_width = window_bb.Max.x - content_x - 12.0f;
+        const float content_x = window_bb.Min.x + 8.0f + sidebar_width + 8.0f;
+        const float content_width = window_bb.Max.x - content_x - 8.0f;
         ImGui::SetCursorScreenPos(ImVec2(content_x, body_top));
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildPadding, ImVec2(14.0f, 12.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildPadding, ImVec2(10.0f, 8.0f));
         bool content_open = ImAdd::BeginChild("##content", ImVec2(content_width, body_height));
         ImGui::PopStyleVar();
 
@@ -708,30 +706,12 @@ void Menu::DrawMenu()
 
                 ImAdd::CheckBox("Speed", &settings::movement::speedhack::enabled);
                 ImGui::SameLine();
-                static ImGuiKey speedhack_key = ImGuiKey_None;
-                speedhack_key = keybind::vk_to_imgui_key(settings::movement::speedhack::keybind);
-                if (ImAdd::KeyBind("##speedhack_keybind", &speedhack_key, ImVec2(0, 0)))
-                {
-                    settings::movement::speedhack::keybind = keybind::imgui_key_to_vk(speedhack_key);
-                }
+                keybind::keybind_selector("##speedhack_keybind", &settings::movement::speedhack::keybind);
 
                 ImAdd::CheckBox("Fly", &settings::movement::flyhack::enabled);
                 ImGui::SameLine();
-                static ImGuiKey flyhack_key = ImGuiKey_None;
-                flyhack_key = keybind::vk_to_imgui_key(settings::movement::flyhack::keybind);
-                if (ImAdd::KeyBind("##flyhack_keybind", &flyhack_key, ImVec2(0, 0)))
-                {
-                    settings::movement::flyhack::keybind = keybind::imgui_key_to_vk(flyhack_key);
-                }
+                keybind::keybind_selector("##flyhack_keybind", &settings::movement::flyhack::keybind);
 
-                ImAdd::CheckBox("Noclip", &settings::movement::noclip::enabled);
-                ImGui::SameLine();
-                static ImGuiKey noclip_key = ImGuiKey_None;
-                noclip_key = keybind::vk_to_imgui_key(settings::movement::noclip::keybind);
-                if (ImAdd::KeyBind("##noclip_keybind", &noclip_key, ImVec2(0, 0)))
-                {
-                    settings::movement::noclip::keybind = keybind::imgui_key_to_vk(noclip_key);
-                }
 
                 ImAdd::CheckBox("No Fall##deepwoken", &settings::movement::no_fall::enabled);
                 if (ImGui::IsItemHovered())
@@ -742,6 +722,10 @@ void Menu::DrawMenu()
                     ImGui::Text("Speed Mode");
                     ImAdd::Combo("##speedhack_mode", &settings::movement::speedhack::mode, { "Velocity", "WalkSpeed" });
                     ImAdd::SliderFloat("Speed", &settings::movement::speedhack::speed, 1.0f, 1000.0f, "%.1f");
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(90.0f);
+                    if (ImGui::InputFloat("##speed_val", &settings::movement::speedhack::speed, 0.0f, 0.0f, "%.1f"))
+                        settings::movement::speedhack::speed = (std::clamp)(settings::movement::speedhack::speed, 1.0f, 1000.0f);
                 }
 
                 if (settings::movement::flyhack::enabled)
@@ -749,6 +733,10 @@ void Menu::DrawMenu()
                     ImGui::Text("Fly Mode");
                     ImAdd::Combo("##flyhack_mode", &settings::movement::flyhack::mode, { "Velocity", "Position", "CFrame" });
                     ImAdd::SliderFloat("Fly Speed", &settings::movement::flyhack::speed, 1.0f, 1000.0f, "%.1f");
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(90.0f);
+                    if (ImGui::InputFloat("##flyspeed_val", &settings::movement::flyhack::speed, 0.0f, 0.0f, "%.1f"))
+                        settings::movement::flyhack::speed = (std::clamp)(settings::movement::flyhack::speed, 1.0f, 1000.0f);
                 }
 
                 if (settings::movement::no_fall::enabled)
@@ -1083,21 +1071,14 @@ void Menu::DrawMenu()
                         ImAdd::CheckBox("Mod Notifier", &settings::modnotifier::enabled);
                         if (ImGui::IsItemHovered())
                             ImGui::SetTooltip("Toast + log (mod-notifier.log) when a known staff userid joins.");
+                        ImAdd::CheckBox("Streamproof", &settings::menu::streamproof);
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("Exclude the overlay from Discord/Medal/OBS screen capture. Applies immediately.");
                         ImGui::AlignTextToFramePadding();
-                        static ImGuiKey menu_key = ImGuiKey_None;
-                        menu_key = keybind::vk_to_imgui_key(settings::menu::menu_keybind);
-                        if (ImAdd::KeyBind("## Menu Keybind", &menu_key))
-                        {
-                            settings::menu::menu_keybind = keybind::imgui_key_to_vk(menu_key);
-                        }
+                        keybind::keybind_selector("## Menu Keybind", &settings::menu::menu_keybind);
 
                         ImGui::AlignTextToFramePadding();
-                        static ImGuiKey panic_key = ImGuiKey_None;
-                        panic_key = keybind::vk_to_imgui_key(settings::ui::panic_key);
-                        if (ImAdd::KeyBind("## Panic Keybind", &panic_key))
-                        {
-                            settings::ui::panic_key = keybind::imgui_key_to_vk(panic_key);
-                        }
+                        keybind::keybind_selector("## Panic Keybind", &settings::ui::panic_key);
                         ImGui::Spacing();
                         ImGui::Separator();
                         ImGui::Spacing();
@@ -1119,191 +1100,6 @@ void Menu::DrawMenu()
         ImGui::End();
 
     // ESP Preview window removed
-
-    // === Player List Window (styled like Explorer) ===
-    if (m_bPlayerListOpen)
-    {
-        settings::playerlist::enabled = true;
-        ImGui::SetNextWindowSize(ImVec2(
-            (std::max)(360.0f, (std::min)(750.0f, io.DisplaySize.x - 20.0f)),
-            (std::max)(260.0f, (std::min)(500.0f, io.DisplaySize.y - 20.0f))), ImGuiCond_Always);
-        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
-
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
-        bool pl_window = ImGui::Begin("##PlayerListWnd", &m_bPlayerListOpen, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        ImGui::PopStyleVar(2);
-
-        if (pl_window)
-        {
-            clamp_window_to_viewport();
-            ImRect window_bb(ImGui::GetCurrentWindow()->Rect());
-            if (ImGui::GetCurrentWindow()->Flags & ImGuiWindowFlags_NoBackground)
-            {
-                ImGuiWindow* window = ImGui::GetCurrentWindow();
-                window->DrawList->AddRectFilled(window_bb.Min, window_bb.Max, ImGui::GetColorU32(ImGuiCol_WindowBg));
-                if (style.WindowBorderSize > 0.0f)
-                {
-                    window->DrawList->AddRect(window_bb.Min, window_bb.Max, ImGui::GetColorU32(ImGuiCol_Border), style.WindowRounding, ImDrawFlags_None, style.WindowBorderSize);
-                    window->DrawList->AddRect(window_bb.Min + ImVec2(style.WindowBorderSize, style.WindowBorderSize), window_bb.Max - ImVec2(style.WindowBorderSize, style.WindowBorderSize), ImGui::GetColorU32(ImGuiCol_Border), style.WindowRounding, ImDrawFlags_None, style.WindowBorderSize);
-                    window->DrawList->AddLine(window_bb.Min + ImVec2(style.WindowBorderSize * 2.0f, style.WindowBorderSize * 2.0f), ImVec2(window_bb.Max.x - style.WindowBorderSize, window_bb.Min.y + style.WindowBorderSize * 2.0f), ImGui::GetColorU32(ImGuiCol_Header), style.WindowBorderSize);
-                    window->DrawList->AddLine(window_bb.Min + ImVec2(style.WindowBorderSize * 2.0f, style.WindowBorderSize * 3.0f), ImVec2(window_bb.Max.x - style.WindowBorderSize, window_bb.Min.y + style.WindowBorderSize * 3.0f), ImGui::GetColorU32(ImGuiCol_HeaderActive), style.WindowBorderSize);
-                    window->DrawList->AddLine(window_bb.Min + ImVec2(style.WindowBorderSize * 2.0f, style.WindowBorderSize * 4.0f), ImVec2(window_bb.Max.x - style.WindowBorderSize, window_bb.Min.y + style.WindowBorderSize * 4.0f), ImGui::GetColorU32(ImGuiCol_Border), style.WindowBorderSize);
-                }
-                ImAdd::RenderText(window_bb.Min + ImVec2(style.FramePadding.x + style.WindowBorderSize * 3.0f, style.FramePadding.y + style.WindowBorderSize * 4.0f), "Player List", NULL, false, true);
-            }
-
-            ImGui::SetCursorScreenPos(window_bb.Min + ImVec2(style.WindowPadding.x, ImGui::GetFrameHeight() + style.WindowBorderSize * 3.0f + 3.0f));
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, style.WindowPadding);
-            ImGui::PushStyleVar(ImGuiStyleVar_ChildPadding, ImVec2(style.WindowPadding.x, 4.6f));
-            if (ImAdd::BeginChild("pl_body", ImGui::GetContentRegionAvail() - style.WindowPadding))
-            {
-                std::vector<cache::entity_t> players_snapshot;
-                cache::entity_t local_snapshot;
-                { std::lock_guard<std::mutex> lock(cache::mtx); players_snapshot = cache::cached_players; local_snapshot = cache::cached_local_player; }
-
-                float left_w = ImTrunc(ImGui::GetContentRegionAvail().x * 0.55f);
-                float right_w = ImGui::GetContentRegionAvail().x - left_w - style.ItemSpacing.x;
-                float list_h = ImGui::GetContentRegionAvail().y;
-
-                // Re-resolve selected player by name (stable across respawns)
-                if (!settings::playerlist::selected_name.empty())
-                {
-                    bool resolved = false;
-                    for (const auto& e : players_snapshot)
-                    {
-                        if (e.name == settings::playerlist::selected_name)
-                        {
-                            settings::playerlist::selected_address = e.instance.address;
-                            resolved = true;
-                            break;
-                        }
-                    }
-                    if (!resolved) settings::playerlist::selected_address = 0;
-                }
-
-                // Spectate maintenance: shared implementation (game.cpp),
-                // also driven from the render loop while the menu is closed
-                // (in-game leaderboard clicks). Semantics unchanged.
-                game::spectate_maintain();
-
-                ImGui::PushStyleVar(ImGuiStyleVar_ChildPadding, ImVec2(style.WindowPadding.x, 3.0f));
-                if (ImAdd::BeginChild("##PL_List", ImVec2(left_w, list_h)))
-                {
-                    if (players_snapshot.empty()) { ImGui::TextDisabled("No players found"); }
-                    else
-                    {
-                        bool first_entry = true;
-                        for (int i = 0; i < static_cast<int>(players_snapshot.size()); i++)
-                        {
-                            const auto& entity = players_snapshot[i];
-                            if (entity.instance.address == local_snapshot.instance.address) continue;
-
-                            if (!first_entry) ImGui::Separator();
-                            first_entry = false;
-
-                            const bool is_spec_target = settings::playerlist::is_spectating
-                                && entity.name == settings::playerlist::spectate_target_name;
-                            char label[300];
-                            snprintf(label, sizeof(label), "%s%s (@%s) | HP: %.0f/%.0f",
-                                is_spec_target ? "[SPEC] " : "",
-                                entity.display_name.c_str(), entity.name.c_str(),
-                                entity.health, entity.max_health);
-
-                            bool is_selected = (!settings::playerlist::selected_name.empty() && entity.name == settings::playerlist::selected_name);
-                            ImGui::PushID(i);
-                            if (ImGui::Selectable(label, is_selected, ImGuiSelectableFlags_SpanAllColumns))
-                            {
-                                settings::playerlist::selected_index = i;
-                                settings::playerlist::selected_address = entity.instance.address;
-                                settings::playerlist::selected_name = entity.name;
-
-                                // Row click toggles spectate on this player (click again to unspectate).
-                                game::spectate_toggle(entity.name);
-                            }
-                            ImGui::PopID();
-                        }
-                    }
-                    ImAdd::EndChild();
-                }
-                ImGui::PopStyleVar();
-
-                ImGui::SameLine();
-                ImAdd::VSeparator(2.0f);
-                ImGui::SameLine();
-
-                ImGui::PushStyleVar(ImGuiStyleVar_ChildPadding, ImVec2(style.WindowPadding.x, 3.0f));
-                if (ImAdd::BeginChild("##PL_Actions", ImVec2(right_w - 6.0f, list_h)))
-                {
-                    cache::entity_t sel{}; bool found = false;
-                    if (!settings::playerlist::selected_name.empty())
-                    {
-                        std::lock_guard<std::mutex> lock(cache::mtx);
-                        for (const auto& e : cache::cached_players)
-                        {
-                            if (e.name == settings::playerlist::selected_name)
-                            { sel = e; found = true; break; }
-                        }
-                    }
-
-                    if (!found || settings::playerlist::selected_name.empty()) { ImGui::TextDisabled("Select a player"); }
-                    else
-                    {
-                        ImGui::Text("Name: %s", sel.display_name.c_str());
-                        ImGui::Text("User: @%s", sel.name.c_str());
-                        ImGui::Text("HP: %.0f / %.0f", sel.health, sel.max_health);
-
-                        ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
-
-                        // Spectate / Unspectate (shared toggle; when already
-                        // spectating someone, the button unspectates them,
-                        // matching the previous button semantics exactly).
-                        bool is_spec = settings::playerlist::is_spectating;
-                        if (ImAdd::ButtonAccent(is_spec ? "Unspectate" : "Spectate", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
-                        {
-                            game::spectate_toggle(is_spec
-                                ? settings::playerlist::spectate_target_name
-                                : sel.name);
-                        }
-
-                        ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
-
-                        // Build Stealer (on-demand only; clipboard + Stealers/<user>-build.txt)
-                        if (ImAdd::ButtonAccent("Steal Build", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
-                        {
-                            try
-                            {
-                                const std::string report = stealers::steal_build_report(sel);
-                                stealers::write_report_file(sel.name, "build", report);
-                                ImGui::SetClipboardText(report.c_str());
-                            }
-                            catch (...) {}
-                        }
-
-                        // Hair ID Stealer (on-demand only; clipboard + Stealers/<user>-hair.txt)
-                        if (ImAdd::ButtonAccent("Steal Hair ID", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
-                        {
-                            try
-                            {
-                                const std::string report = stealers::steal_hair_report(sel);
-                                stealers::write_report_file(sel.name, "hair", report);
-                                ImGui::SetClipboardText(report.c_str());
-                            }
-                            catch (...) {}
-                        }
-                    }
-                    ImAdd::EndChild();
-                }
-                ImGui::PopStyleVar();
-
-                ImAdd::EndChild();
-            }
-            ImGui::PopStyleVar(2);
-        }
-        ImGui::End();
-        if (!m_bPlayerListOpen) settings::playerlist::enabled = false;
-    }
-    else { settings::playerlist::enabled = false; }
 
 }
 

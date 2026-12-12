@@ -1,5 +1,5 @@
 {
-    "latest":  "1.7.6",
+    "latest":  "1.7.7",
     "asset":  "",
-    "notes":  "Keep-list external: AP Breaker v2, leaderboard spectate, build/hair stealers, shared config folder, menu focus fix, mod notifier, toggle binds, simplified UI, heap race fixes. Single-folder loader at repo root."
+    "notes":  "Speed fix (input-gated velocity, typed speed input, jump decoupling), streamproof toggle, script-logic stealers/leaderboard, keyboard keybind capture, silent mod notifier, console auto-hide, GuiObject.Text auto-discovery in dumper."
 }

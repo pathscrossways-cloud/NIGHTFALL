@@ -46,45 +46,68 @@ void game::spectate_maintain()
 		|| settings::playerlist::spectate_target_name.empty())
 		return;
 
-	std::vector<cache::entity_t> players;
+	if (game::camera == 0)
 	{
-		std::lock_guard<std::mutex> lock(cache::mtx);
-		players = cache::cached_players;
+		// Former semantics: invalid camera auto-unspectates (no restore possible).
+		settings::playerlist::is_spectating = false;
+		settings::playerlist::spectate_target_name.clear();
+		settings::playerlist::original_camera_subject = 0;
+		return;
 	}
 
-	// Semantics identical to the former inline Players-window block:
-	// spec_found is only set while camera is valid, so an invalid
-	// camera also auto-unspectates (and clears state).
-	bool spec_found = false;
-	if (game::camera != 0)
+	// Snapshot only the fields we need, under the lock (no full vector copy
+	// every frame — that churn was part of the visible spectate jitter).
+	std::uint64_t desired = 0;
+	bool found = false;
 	{
-		for (const auto& e : players)
+		std::lock_guard<std::mutex> lock(cache::mtx);
+		for (const auto& e : cache::cached_players)
 		{
 			if (e.name != settings::playerlist::spectate_target_name)
 				continue;
-
-			spec_found = true;
-			auto hi = e.parts.find("Head");
-			if (hi == e.parts.end() || !hi->second.address)
-				hi = e.parts.find("HumanoidRootPart");
-			if (hi != e.parts.end() && hi->second.address)
+			found = true;
+			// Prefer the Humanoid as subject (what the game's camera expects);
+			// Head/HumanoidRootPart are fallbacks for partial snapshots.
+			desired = e.humanoid.address;
+			if (!desired)
 			{
-				try { memory->write<std::uint64_t>(game::camera + Offsets::Camera::CameraSubject, hi->second.address); } catch (...) {}
+				auto hi = e.parts.find("Head");
+				if (hi != e.parts.end() && hi->second.address)
+					desired = hi->second.address;
+			}
+			if (!desired)
+			{
+				auto hi = e.parts.find("HumanoidRootPart");
+				if (hi != e.parts.end() && hi->second.address)
+					desired = hi->second.address;
 			}
 			break;
 		}
 	}
 
-	if (!spec_found)
+	try
 	{
-		if (game::camera != 0 && settings::playerlist::original_camera_subject != 0)
+		const std::uint64_t current = memory->read<std::uint64_t>(game::camera + Offsets::Camera::CameraSubject);
+		if (!found)
 		{
-			try { memory->write<std::uint64_t>(game::camera + Offsets::Camera::CameraSubject, settings::playerlist::original_camera_subject); } catch (...) {}
+			// Target gone: restore once, then clear state.
+			if (settings::playerlist::original_camera_subject != 0
+				&& current != settings::playerlist::original_camera_subject)
+			{
+				memory->write<std::uint64_t>(game::camera + Offsets::Camera::CameraSubject,
+					settings::playerlist::original_camera_subject);
+			}
+			settings::playerlist::is_spectating = false;
+			settings::playerlist::spectate_target_name.clear();
+			settings::playerlist::original_camera_subject = 0;
+			return;
 		}
-		settings::playerlist::is_spectating = false;
-		settings::playerlist::spectate_target_name.clear();
-		settings::playerlist::original_camera_subject = 0;
+		// Write only on change: unconditional per-frame writes fight the game's
+		// own camera update and read as jitter.
+		if (desired != 0 && current != desired)
+			memory->write<std::uint64_t>(game::camera + Offsets::Camera::CameraSubject, desired);
 	}
+	catch (...) {}
 }
 
 HWND game::get_roblox_window()

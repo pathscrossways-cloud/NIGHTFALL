@@ -16,10 +16,6 @@ namespace settings
 
 	namespace playerlist
 	{
-		inline bool enabled{ false };
-		inline int selected_index{ -1 };
-		inline std::uint64_t selected_address{ 0 };
-		inline std::string selected_name{};
 
 		inline bool is_spectating{ false };
 		inline std::string spectate_target_name{};
@@ -144,12 +140,6 @@ namespace settings
 			inline int activation_mode{ 0 }; // legacy field (0=toggle); threads now flip `enabled` on bind press, mode kept for config compat
 		}
 
-		namespace noclip
-		{
-			inline bool enabled{ false };
-			inline int keybind{ 0 }; // toggle bind (0 = unbound; checkbox still works)
-		}
-
 		namespace no_fall
 		{
 			inline bool enabled{ false };
@@ -183,6 +173,7 @@ namespace settings
 	namespace menu
 	{
 		inline int menu_keybind{ VK_INSERT };
+		inline bool streamproof{ false }; // exclude overlay from screen capture (Discord/Medal/OBS)
 		inline std::atomic<bool> shutdown_requested{ false };
 	}
 

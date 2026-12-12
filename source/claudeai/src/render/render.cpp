@@ -30,6 +30,28 @@
 #include <cstring>
 #include <cstdlib>
 
+#ifndef WDA_EXCLUDEFROMCAPTURE
+#define WDA_EXCLUDEFROMCAPTURE 0x00000011
+#endif
+
+// Streamproof: exclude the overlay window from capture (Discord/Medal/OBS
+// screen sharing). Falls back to WDA_MONITOR where EXCLUDEFROMCAPTURE is
+// unavailable (older Windows builds).
+static void apply_streamproof_affinity(HWND hwnd, bool enabled)
+{
+	if (!hwnd)
+		return;
+	if (enabled)
+	{
+		if (!SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
+			SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
+	}
+	else
+	{
+		SetWindowDisplayAffinity(hwnd, WDA_NONE);
+	}
+}
+
 namespace helper
 {
 	void draw_text_outlined(ImDrawList* draw, ImFont* font, float font_size, ImVec2 pos, ImU32 col, const char* text_begin, const char* text_end = nullptr);
@@ -225,6 +247,7 @@ bool render_t::create_window()
 
 	ShowWindow(detail->window, SW_SHOWNOACTIVATE);
 	UpdateWindow(detail->window);
+	apply_streamproof_affinity(detail->window, settings::menu::streamproof);
 
 	return true;
 }
@@ -625,6 +648,16 @@ void render_t::start_render()
 		DispatchMessage(&msg);
 	}
 
+
+	// Streamproof toggle: apply window display affinity only on change.
+	{
+		static bool last_streamproof = settings::menu::streamproof;
+		if (settings::menu::streamproof != last_streamproof)
+		{
+			last_streamproof = settings::menu::streamproof;
+			apply_streamproof_affinity(detail->window, last_streamproof);
+		}
+	}
 
 	// Follow the Roblox window before the frame starts so ImGui sees the
 	// correct display size and the overlay stays confined to the game.
