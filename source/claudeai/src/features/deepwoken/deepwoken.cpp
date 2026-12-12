@@ -215,6 +215,8 @@ namespace
 	int g_dbg_zero_track_enemies{ 0 };
 	int g_dbg_no_animator{ 0 };
 	int g_dbg_live_children{ 0 };
+	int g_dbg_discovery_attempts{ 0 };
+	std::size_t g_dbg_discovery_best_tracks{ 0 };
 
 	std::string asset_id_from_block(const anim_block_t& block)
 	{
@@ -305,11 +307,31 @@ namespace
 		std::string id{};
 	};
 
+	// Per-stage acceptance counters for discovery diagnostics. The dumper
+	// accepts a candidate by AnimationTrack descriptor equality alone
+	// (tools/offsetdumper/main.cpp scan_block_for_tracks); the previous
+	// NIGHTFALL collector additionally rejected on TimePosition/Speed
+	// plausibility and on Animation class-name mismatch - any one of
+	// those stages silently zeroed every enemy Animator. Acceptance now
+	// mirrors the dumper: descriptor-equivalent class check (same
+	// descriptor->name chain the dumper's class_name() uses) plus a
+	// lenient Animation check (class ok OR asset-id resolves). Playhead/
+	// speed are read for info only and never reject.
+	struct collect_stats_t
+	{
+		std::uint64_t qwords{ 0 };          // aligned pointer candidates seen
+		std::uint64_t track_class_ok{ 0 };  // class == AnimationTrack
+		std::uint64_t anim_ptr_ok{ 0 };     // Animation ptr plausible
+		std::uint64_t anim_accept_ok{ 0 };  // Animation class ok OR id resolves
+		std::uint64_t accepted{ 0 };
+		std::string sample_id{};
+	};
+
 	// Enumerates the AnimationTrack instances referenced by the Animator's
 	// active-animation container. The container offset is recovered by the
 	// offsets daemon and stored in offsets.json (0 = not recovered yet).
 	std::vector<active_anim_t> collect_tracks_in_block(std::uint64_t base,
-		std::vector<active_anim_t>& out)
+		std::vector<active_anim_t>& out, collect_stats_t* stats = nullptr)
 	{
 		if (base < 0x10000 || out.size() >= 16)
 			return out;
@@ -318,8 +340,10 @@ namespace
 		{
 			std::uint64_t track = 0;
 			std::memcpy(&track, block.bytes + i, 8);
-			if (track < 0x10000)
+			if (track < 0x10000 || track >= 0x00007FFFFFFFFFFFULL || (track % 8) != 0)
 				continue;
+			if (stats)
+				++stats->qwords;
 
 			bool duplicate = false;
 			for (const active_anim_t& a : out)
@@ -327,32 +351,44 @@ namespace
 			if (duplicate)
 				continue;
 
-			// Cheap numeric prefilter first: most qword candidates in an 8KB
-			// scan block are not tracks, and get_class_name() costs several
-			// reads each. Validate Animation ptr + playhead/speed plausibility
-			// before any class-name read; survivors get the full class checks.
-			const std::uint64_t animation =
-				memory->read<std::uint64_t>(track + Offsets::AnimationTrack::Animation);
-			if (animation < 0x10000)
-				continue;
-
-			const float t = memory->read<float>(track + Offsets::AnimationTrack::TimePosition);
-			const float s = memory->read<float>(track + Offsets::AnimationTrack::Speed);
-			if (!std::isfinite(t) || t < 0.f || t > 100000.f)
-				continue;
-			if (!std::isfinite(s) || std::fabs(s) > 1000.f)
-				continue;
-
 			if (rbx::instance_t(track).get_class_name() != "AnimationTrack")
 				continue;
-			if (rbx::instance_t(animation).get_class_name() != "Animation")
+			if (stats)
+				++stats->track_class_ok;
+
+			const std::uint64_t animation =
+				memory->read<std::uint64_t>(track + Offsets::AnimationTrack::Animation);
+			if (animation < 0x10000 || animation >= 0x00007FFFFFFFFFFFULL)
 				continue;
+			if (stats)
+				++stats->anim_ptr_ok;
+
+			std::string id = cached_asset_id(animation);
+			const bool anim_class_ok =
+				rbx::instance_t(animation).get_class_name() == "Animation";
+			if (!anim_class_ok && id.empty())
+				continue;
+			if (stats)
+				++stats->anim_accept_ok;
+
+			float t = memory->read<float>(track + Offsets::AnimationTrack::TimePosition);
+			if (!std::isfinite(t) || t < 0.f)
+				t = 0.f;
+			float s = memory->read<float>(track + Offsets::AnimationTrack::Speed);
+			if (!std::isfinite(s) || std::fabs(s) > 1000.f)
+				s = 1.f;
 
 			active_anim_t info;
 			info.track = track;
 			info.animation = animation;
 			info.time = t;
 			info.speed = s;
+			if (stats)
+			{
+				++stats->accepted;
+				if (stats->sample_id.empty() && !id.empty())
+					stats->sample_id = id;
+			}
 			// Same track fields Hamsternal's SDK exposes: Playing / Looped let us
 			// separate one-shot actions from looping locomotion without guessing.
 			if (Offsets::AnimationTrack::IsPlaying)
@@ -361,7 +397,7 @@ namespace
 			if (Offsets::AnimationTrack::Looped)
 				info.looped = memory->read<unsigned char>(
 					track + Offsets::AnimationTrack::Looped) != 0;
-			info.id = cached_asset_id(animation);
+			info.id = id;
 			out.push_back(std::move(info));
 		}
 		return out;
@@ -434,6 +470,9 @@ namespace
 			// spread over several holder blocks on this client, so a
 			// single-winner cache can miss the block holding attack clips.
 			std::vector<std::pair<std::size_t, std::uintptr_t>> found;
+			collect_stats_t attempt_stats{};
+			int holders_tried = 0;
+			++g_dbg_discovery_attempts;
 			for (std::uintptr_t off = 0x10; off < 0x1400; off += 8)
 			{
 				if (off == container_off || off == g_anim_discovered_off)
@@ -442,8 +481,9 @@ namespace
 					memory->read<std::uint64_t>(animator.address + off);
 				if (holder < 0x10000 || holder == animator.address)
 					continue;
+				++holders_tried;
 				std::vector<active_anim_t> probe;
-				collect_tracks_in_block(holder, probe);
+				collect_tracks_in_block(holder, probe, &attempt_stats);
 				if (!probe.empty())
 					found.emplace_back(probe.size(), off);
 			}
@@ -453,6 +493,18 @@ namespace
 						return a.first > b.first;
 					return a.second < b.second;
 				});
+			g_dbg_discovery_best_tracks = found.empty() ? 0 : found.front().first;
+			parry_log_throttled("discovery-attempt", 15000,
+				"discovery attempt=%d animator=0x%llx holders_tried=%d candidates=%llu track_class_ok=%llu anim_ptr_ok=%llu anim_accept_ok=%llu accepted=%llu sample=%s best=%s",
+				g_dbg_discovery_attempts,
+				static_cast<unsigned long long>(animator.address), holders_tried,
+				static_cast<unsigned long long>(attempt_stats.qwords),
+				static_cast<unsigned long long>(attempt_stats.track_class_ok),
+				static_cast<unsigned long long>(attempt_stats.anim_ptr_ok),
+				static_cast<unsigned long long>(attempt_stats.anim_accept_ok),
+				static_cast<unsigned long long>(attempt_stats.accepted),
+				attempt_stats.sample_id.empty() ? "(none)" : attempt_stats.sample_id.c_str(),
+				found.empty() ? "none" : "found");
 			if (!found.empty())
 			{
 				const std::uintptr_t best_off = found.front().second;
@@ -474,12 +526,8 @@ namespace
 					if (extra_off)
 						try_holder_at(extra_off);
 			}
-			else
-			{
-				parry_log_throttled("discovery-fail", 30000,
-					"anim container discovery found no track-bearing field (persisted=0x%llx)",
-					static_cast<unsigned long long>(container_off));
-			}
+			// Failure case is covered by the throttled attempt summary above
+			// (stage counters show exactly which validation rejected all).
 		}
 
 		// Fallback: some builds keep the playing track pointers in the Animator
@@ -1994,10 +2042,10 @@ namespace
 	// so it survives animation updates.
 	void animation_cue_tick(const deepwoken::snapshot_t& s)
 	{
-		g_dbg_tracks_last_tick = 0;
-		g_dbg_zero_track_enemies = 0;
-		g_dbg_no_animator = 0;
-
+		// NOTE: g_dbg_* counters accumulate across ticks and are reset by
+		// the heartbeat in run() after logging (window semantics). The
+		// previous per-tick reset made heartbeats read 0 whenever the last
+		// tick before the heartbeat happened to skip the enemy.
 		if (!settings::deepwoken::anim_cues)
 			return;
 		if (!s.local_valid || !input_allowed())
@@ -3364,7 +3412,7 @@ namespace deepwoken
 				if (settings::deepwoken::parry_debug && hb_now - last_heartbeat >= 5000)
 				{
 					last_heartbeat = hb_now;
-					parry_logf("heartbeat local_valid=%d input_allowed=%d menu=%d mobs=%zu chests=%zu campfires=%zu live_children=%d tracks_last_tick=%d zero_track_enemies=%d no_animator=%d container=persisted=0x%llx discovered=0x%llx discovery_done=%d last_scan=%llums workspace=0x%llx",
+					parry_logf("heartbeat local_valid=%d input_allowed=%d menu=%d mobs=%zu chests=%zu campfires=%zu live_children=%d tracks_window=%d zero_track_enemies_window=%d no_animator_window=%d container=persisted=0x%llx discovered=0x%llx discovery_done=%d discovery_attempts=%d discovery_best=%zu last_scan=%llums workspace=0x%llx",
 						working.local_valid ? 1 : 0,
 						input_allowed() ? 1 : 0,
 						Menu::m_bMenuVisible ? 1 : 0,
@@ -3374,8 +3422,12 @@ namespace deepwoken
 						static_cast<unsigned long long>(Offsets::Animator::ActiveAnimations),
 						static_cast<unsigned long long>(g_anim_discovered_off),
 						g_anim_discovery_done ? 1 : 0,
+						g_dbg_discovery_attempts, g_dbg_discovery_best_tracks,
 						static_cast<unsigned long long>(last_scan_ms),
 						static_cast<unsigned long long>(game::workspace.address));
+					g_dbg_tracks_last_tick = 0;
+					g_dbg_zero_track_enemies = 0;
+					g_dbg_no_animator = 0;
 				}
 			}
 
