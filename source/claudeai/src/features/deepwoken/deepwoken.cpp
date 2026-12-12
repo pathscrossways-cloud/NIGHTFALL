@@ -93,7 +93,7 @@ namespace
 	// -----------------------------------------------------------------
 	struct anim_block_t
 	{
-		unsigned char bytes[0x1000];
+		unsigned char bytes[0x2000];
 	};
 
 	std::string asset_id_from_block(const anim_block_t& block)
@@ -135,30 +135,26 @@ namespace
 	// Enumerates the AnimationTrack instances referenced by the Animator's
 	// active-animation container. The container offset is recovered by the
 	// offsets daemon and stored in offsets.json (0 = not recovered yet).
-	std::vector<active_anim_t> read_active_animations(const rbx::instance_t& model)
+	std::vector<active_anim_t> collect_tracks_in_block(std::uint64_t base,
+		std::vector<active_anim_t>& out)
 	{
-		std::vector<active_anim_t> out;
-		const std::uintptr_t container_off = Offsets::Animator::ActiveAnimations;
-		if (!container_off || !model.address)
+		if (base < 0x10000 || out.size() >= 8)
 			return out;
-
-		const rbx::instance_t humanoid = model.find_first_child("Humanoid");
-		if (!humanoid.address)
-			return out;
-		const rbx::instance_t animator = humanoid.find_first_child("Animator");
-		if (!animator.address)
-			return out;
-
-		const std::uint64_t holder = memory->read<std::uint64_t>(animator.address + container_off);
-		if (holder < 0x10000)
-			return out;
-
-		const anim_block_t block = memory->read<anim_block_t>(holder);
-		for (std::size_t i = 0; i + 8 <= sizeof(block.bytes); i += 8)
+		const anim_block_t block = memory->read<anim_block_t>(base);
+		for (std::size_t i = 0; i + 8 <= sizeof(block.bytes) && out.size() < 8; i += 8)
 		{
 			std::uint64_t track = 0;
 			std::memcpy(&track, block.bytes + i, 8);
 			if (track < 0x10000)
+				continue;
+
+			bool duplicate = false;
+			for (const active_anim_t& a : out)
+				if (a.track == track) { duplicate = true; break; }
+			if (duplicate)
+				continue;
+
+			if (rbx::instance_t(track).get_class_name() != "AnimationTrack")
 				continue;
 
 			const std::uint64_t animation =
@@ -183,9 +179,36 @@ namespace
 			info.speed = s;
 			info.id = cached_asset_id(animation);
 			out.push_back(std::move(info));
-			if (out.size() >= 8)
-				break;
 		}
+		return out;
+	}
+
+	std::vector<active_anim_t> read_active_animations(const rbx::instance_t& model)
+	{
+		std::vector<active_anim_t> out;
+		if (!model.address)
+			return out;
+
+		const rbx::instance_t humanoid = model.find_first_child("Humanoid");
+		if (!humanoid.address)
+			return out;
+		const rbx::instance_t animator = humanoid.find_first_child("Animator");
+		if (!animator.address)
+			return out;
+
+		const std::uintptr_t container_off = Offsets::Animator::ActiveAnimations;
+		if (container_off && container_off != Offsets::Instance::This)
+		{
+			const std::uint64_t holder =
+				memory->read<std::uint64_t>(animator.address + container_off);
+			if (holder >= 0x10000 && holder != animator.address)
+				collect_tracks_in_block(holder, out);
+		}
+
+		// Fallback: some builds keep the playing track pointers in the Animator
+		// block itself rather than behind a separate container.
+		if (out.empty())
+			collect_tracks_in_block(animator.address, out);
 		return out;
 	}
 
