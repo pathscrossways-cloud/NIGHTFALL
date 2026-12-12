@@ -12,10 +12,6 @@ namespace movement
 		void run();
 	}
 
-	namespace tickrate
-	{
-		void run();
-	}
 	
 	void run();
 }

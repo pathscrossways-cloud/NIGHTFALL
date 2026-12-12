@@ -19,14 +19,23 @@ static void fly_hack()
 	if (game::datamodel.address == 0)
 		return;
 
-	std::lock_guard<std::mutex> lock(cache::mtx);
+	// Snapshot the root part under cache::mtx, then RELEASE the lock
+	// before the long write loops below (speed.cpp pattern). Holding
+	// cache::mtx for the whole call starved the cache writer and every
+	// other snapshot reader for the duration of up to 10000 writes.
+	rbx::part_t root_part{};
+	{
+		std::lock_guard<std::mutex> lock(cache::mtx);
 
-	if (cache::cached_local_player.instance.address == 0)
-		return;
+		if (cache::cached_local_player.instance.address == 0)
+			return;
 
-	auto root_it = cache::cached_local_player.parts.find("HumanoidRootPart");
-	if (root_it == cache::cached_local_player.parts.end() || root_it->second.address == 0)
-		return;
+		auto root_it = cache::cached_local_player.parts.find("HumanoidRootPart");
+		if (root_it == cache::cached_local_player.parts.end() || root_it->second.address == 0)
+			return;
+
+		root_part = root_it->second;
+	}
 
 	if (game::camera == 0)
 		return;
@@ -35,7 +44,7 @@ static void fly_hack()
 
 	try
 	{
-		rbx::primitive_t prim = root_it->second.get_primitive();
+		rbx::primitive_t prim = root_part.get_primitive();
 		if (prim.address == 0)
 			return;
 
@@ -176,9 +185,16 @@ void movement::fly::run()
 		std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
 		flyhack_kb.key = settings::movement::flyhack::keybind;
-		flyhack_kb.mode = static_cast<keybind::activation_mode>(settings::movement::flyhack::activation_mode);
 
-		bool flyhack_is_active = settings::movement::flyhack::enabled && keybind::is_active(flyhack_kb);
+		// Toggle bind: one press flips the enabled flag itself (single
+		// source of truth, shared with the menu checkbox). Replaces the
+		// old hold-gate `enabled && is_active(kb)` which required holding
+		// the key the whole time and did nothing with key==0. The legacy
+		// activation_mode field is no longer consulted here.
+		if (keybind::consumed_press(flyhack_kb))
+			settings::movement::flyhack::enabled = !settings::movement::flyhack::enabled;
+
+		bool flyhack_is_active = settings::movement::flyhack::enabled;
 
 		if (flyhack_is_active)
 		{

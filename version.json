@@ -1,5 +1,5 @@
 {
-    "latest":  "1.7.5",
+    "latest":  "1.7.6",
     "asset":  "",
-    "notes":  "Deepwoken auto-parry: per-Animator animation discovery + warming, aligned track collection, debug logging. Heap hardening: cache snapshot locking fixes. Single-exe loader (repo-root NIGHTFALL.exe only)."
+    "notes":  "Keep-list external: AP Breaker v2, leaderboard spectate, build/hair stealers, shared config folder, menu focus fix, mod notifier, toggle binds, simplified UI, heap race fixes. Single-folder loader at repo root."
 }

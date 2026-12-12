@@ -89,9 +89,15 @@ void movement::speed::run()
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
 		speedhack_kb.key = settings::movement::speedhack::keybind;
-		speedhack_kb.mode = static_cast<keybind::activation_mode>(settings::movement::speedhack::activation_mode);
 
-		bool speedhack_is_active = settings::movement::speedhack::enabled && keybind::is_active(speedhack_kb);
+		// Toggle bind: one press flips the enabled flag itself (shared
+		// with the menu checkbox). Was `enabled && is_active(kb)` (hold
+		// required; key==0 meant checkbox alone never worked). Legacy
+		// activation_mode field no longer consulted here.
+		if (keybind::consumed_press(speedhack_kb))
+			settings::movement::speedhack::enabled = !settings::movement::speedhack::enabled;
+
+		bool speedhack_is_active = settings::movement::speedhack::enabled;
 		if (speedhack_is_active)
 		{
 			speed_hack();

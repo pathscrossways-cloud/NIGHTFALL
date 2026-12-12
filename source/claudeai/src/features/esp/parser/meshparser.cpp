@@ -212,6 +212,12 @@ namespace meshparser
 		std::string num_faces_str = data_str.substr(0, newline_pos);
 		uint32_t num_faces = static_cast<uint32_t>(std::stoi(num_faces_str));
 
+		// Untrusted header: num_faces * 9 below (reserve + size compare)
+		// is uint32 arithmetic and wraps for num_faces > ~477M, and a huge
+		// reserve throws bad_alloc. Real avatar meshes are far below this.
+		if (num_faces == 0 || num_faces > 1000000)
+			return false;
+
 		size_t start_pos = data_str.find('[');
 		if (start_pos == std::string::npos)
 			return false;

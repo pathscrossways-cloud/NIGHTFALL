@@ -30,6 +30,7 @@ namespace cache
 		rbx::humanoid_t humanoid;
 		std::unordered_map<std::string, rbx::part_t> parts;
 
+		std::uint64_t userid{ 0 }; // Player.UserId (generic path only; 0 = unread/PF)
 		std::uint64_t team{ 0 };
 		float team_color[3]{ 0.f, 0.f, 0.f };
 		bool has_team_color{ false };

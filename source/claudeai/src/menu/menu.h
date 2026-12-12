@@ -10,11 +10,6 @@ public:
 
 public:
 	static void	DrawMenu();
-	static void DrawSplash();
-	static bool IsSplashActive();
-	static void DrawWatermark();
-	static void DrawKeybindList();
-	static void DrawFpsCounter();
 	static void HandlePanicKey();
 
 public:

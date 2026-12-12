@@ -17,16 +17,16 @@
 #include <settings.h>
 #include <features/esp/esp.h>
 #include <cache/cache.h>
-#include <cache/custom_entities/custom_entities.h>
 #include <features/esp/parser/meshparser.h>
 #include <features/deepwoken/deepwoken.h>
-#include <features/explorer/explorer.h>
 #include <memory/memory.h>
 #include <game/game.h>
 #include <Offsets/Offsets.hpp>
 #include <menu/keybind/keybind.h>
 #include "../src/menu/menu.h"
 #include <features/config/config.h>
+#include <features/modnotifier/modnotifier.h>
+#include <features/leaderboard/leaderboard.h>
 #include <cstring>
 #include <cstdlib>
 
@@ -49,11 +49,6 @@ namespace helper
 #include "3d/parsers/obj_parser.hpp"
 #include "3d/texture/texture_cache.hpp"
 #include <features/avatarmanager/avatarmanager.h>
-#include <menu/splash/splash.h>
-#include <wallcheck/wallcheck.h>
-#include <menu/rardar/radar.h>
-#include <gamesupport/gamesupport.h>
-#include <gamesupport/LumberTycoon2/lt2.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -115,20 +110,9 @@ namespace
 
 	std::string make_private_window_name()
 	{
-		if (!settings::menu::randomize_window_identity)
-			return external_config::cheat_name.empty() ? "NIGHTFALL" : external_config::cheat_name;
-
-		static const char* prefixes[] = {
-			"Display", "Audio", "Input", "System", "Shell", "Network", "Settings", "Device"
-		};
-
-		std::random_device seed;
-		std::mt19937 generator(seed());
-		std::uniform_int_distribution<int> prefix_pick(0, static_cast<int>(std::size(prefixes)) - 1);
-		std::uniform_int_distribution<int> suffix_pick(1000, 9999);
-
-		return std::string(prefixes[prefix_pick(generator)]) + std::to_string(suffix_pick(generator));
+		return external_config::cheat_name.empty() ? "NIGHTFALL" : external_config::cheat_name;
 	}
+
 
 	HICON load_icon_file(const std::filesystem::path& path, int width, int height)
 	{
@@ -194,7 +178,7 @@ bool render_t::create_window()
 	RegisterClassExA(&detail->window_class);
 
 	detail->window = CreateWindowExA(
-		WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
+		WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
 		detail->window_class.lpszClassName,
 		detail->window_title.c_str(),
 		WS_POPUP,
@@ -239,7 +223,7 @@ bool render_t::create_window()
 
 	DwmExtendFrameIntoClientArea(detail->window, &margins);
 
-	ShowWindow(detail->window, SW_SHOW);
+	ShowWindow(detail->window, SW_SHOWNOACTIVATE);
 	UpdateWindow(detail->window);
 
 	return true;
@@ -349,7 +333,16 @@ bool render_t::update_bounds()
 // The overlay must be click-through while hidden so the game keeps receiving
 // mouse input, and must capture input while the menu is open. Previously the
 // WS_EX_TRANSPARENT flag was never removed, which made the menu unusable.
-void render_t::apply_window_style()
+//
+// WS_EX_NOACTIVATE is present in ALL states (except the text-input
+// exception): without it, clicking the overlay activated it, keyboard
+// focus left Roblox, and WASD/game keys went to the overlay instead of
+// the game. NOACTIVATE windows still receive mouse messages (wnd_proc
+// forwards every message to ImGui_ImplWin32_WndProcHandler first), so
+// sliders/buttons keep working while the game keeps keyboard focus.
+// allow_activation=true (ImGuiIO WantTextInput only) lifts NOACTIVATE so
+// typed text reaches ImGui; the caller then SetForegroundWindow()s us.
+void render_t::apply_window_style(bool allow_activation)
 {
 	if (!detail->window)
 		return;
@@ -358,11 +351,13 @@ void render_t::apply_window_style()
 	const bool click_through = !running;
 	if (click_through)
 		ex_style |= WS_EX_TRANSPARENT;
+	if (!allow_activation)
+		ex_style |= WS_EX_NOACTIVATE;
 
 	detail->click_through = click_through;
 	SetWindowLongPtrA(detail->window, GWL_EXSTYLE, ex_style);
 	SetWindowPos(detail->window, HWND_TOPMOST, 0, 0, 0, 0,
-		SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+		SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
 }
 
 bool render_t::create_device(bool show_error)
@@ -524,6 +519,10 @@ bool render_t::create_imgui()
 	float dpi_scale = main_scale > 0.0f ? main_scale : 1.0f;
 
 	ImFontConfig font_cfg_tahoma;
+	// rawData is a static embedded array (ext/font/tahoma.h) - NOT owned by
+	// the atlas. Without this, ImFontAtlas::ClearFonts free()s a global
+	// (ASan: "attempting free on address which was not malloc()-ed").
+	font_cfg_tahoma.FontDataOwnedByAtlas = false;
 	font_cfg_tahoma.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_MonoHinting | ImGuiFreeTypeLoaderFlags_Monochrome;
 	font_cfg_tahoma.PixelSnapH = true;
 	font_cfg_tahoma.OversampleH = 2;
@@ -533,11 +532,13 @@ bool render_t::create_imgui()
 	esp_font_tahoma = io.Fonts->AddFontFromMemoryTTF(const_cast<void*>(static_cast<const void*>(rawData)), sizeof(rawData), font_config::tahoma::font_size / dpi_scale, &font_cfg_tahoma, nullptr);
 
 	ImFontConfig font_cfg_sp7;
+	font_cfg_sp7.FontDataOwnedByAtlas = false; // static embedded array (ext/font/sp7.h)
 	font_cfg_sp7.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_ForceAutoHint;
 	font_cfg_sp7.GlyphOffset = ImVec2(0, 1);
 	esp_font_sp7 = io.Fonts->AddFontFromMemoryTTF(const_cast<void*>(static_cast<const void*>(font_sp7)), font_sp7_size, font_config::sp7::font_size / dpi_scale, &font_cfg_sp7, nullptr);
 
 	ImFontConfig font_cfg_arial;
+	font_cfg_arial.FontDataOwnedByAtlas = false; // static embedded array (ext/font/arial.h)
 	font_cfg_arial.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_ForceAutoHint;
 	font_cfg_arial.GlyphOffset = ImVec2(0, 1);
 	esp_font_arial = io.Fonts->AddFontFromMemoryTTF(const_cast<void*>(static_cast<const void*>(font_arial)), font_arial_size, font_config::arial::font_size / dpi_scale, &font_cfg_arial, nullptr);
@@ -624,14 +625,6 @@ void render_t::start_render()
 		DispatchMessage(&msg);
 	}
 
-	if (settings::menu::streamproof)
-	{
-		SetWindowDisplayAffinity(detail->window, WDA_EXCLUDEFROMCAPTURE);
-	}
-	else
-	{
-		SetWindowDisplayAffinity(detail->window, WDA_NONE);
-	}
 
 	// Follow the Roblox window before the frame starts so ImGui sees the
 	// correct display size and the overlay stays confined to the game.
@@ -648,15 +641,12 @@ void render_t::start_render()
 	if (GetAsyncKeyState(settings::menu::menu_keybind) & 1)
 	{
 		running = !running;
-		apply_window_style();
+		// NOACTIVATE in both states now: opening the menu must NOT steal
+		// keyboard focus (game WASD keeps working; mouse still reaches
+		// ImGui). Text entry lifts NOACTIVATE via the machine below.
+		apply_window_style(detail->text_input_active);
 
-		if (running)
-		{
-			// Let the menu take keyboard focus while it is open.
-			if (GetForegroundWindow() == game::get_roblox_window())
-				SetForegroundWindow(detail->window);
-		}
-		else
+		if (!running)
 		{
 			// Hand focus back to the game when the menu closes, but only if
 			// the overlay itself was focused and the game is still on screen.
@@ -668,6 +658,37 @@ void render_t::start_render()
 
 		Menu::m_bMenuVisible = running;
 	}
+
+	// Text-input exception state machine (transitions only, no polling spam):
+	// clicked a text field -> WantTextInput true -> lift NOACTIVATE +
+	// foreground overlay so typing works. WantTextInput false again (Esc /
+	// click away) while menu still open -> restore NOACTIVATE + return
+	// foreground to Roblox so WASD works without clicking the game.
+	{
+		const bool want_text = ImGui::GetIO().WantTextInput;
+		if (want_text != detail->want_text_input)
+		{
+			detail->want_text_input = want_text;
+			detail->text_input_active = want_text && running;
+			apply_window_style(detail->text_input_active);
+			if (detail->text_input_active)
+			{
+				SetForegroundWindow(detail->window);
+			}
+			else if (running)
+			{
+				HWND roblox = game::get_roblox_window();
+				if (roblox && IsWindowVisible(roblox) && !IsIconic(roblox))
+					SetForegroundWindow(roblox);
+			}
+		}
+	}
+
+	// In-game leaderboard spectate + shared spectate maintenance. Same
+	// (main) thread as the menu, so spectate state has a single writer at
+	// any time: menu open -> Players window; menu closed -> here.
+	leaderboard::tick(running);
+	game::spectate_maintain();
 }
 
 void render_t::end_render()
@@ -699,7 +720,7 @@ void render_t::end_render()
 	if (!detail->swap_chain || !detail->bounds_valid)
 		return;
 
-	const HRESULT presented = detail->swap_chain->Present(settings::menu::vsync ? 1 : 0, 0);
+	const HRESULT presented = detail->swap_chain->Present(0, 0);
 	if (presented == DXGI_STATUS_OCCLUDED)
 	{
 		// Occluded (alt-tabbed behind a fullscreen app, minimized, ...):
@@ -726,10 +747,9 @@ void render_t::recover_device()
 	std::printf("[overlay] recreating D3D11 device...\n");
 
 	// Drop everything that holds device/context pointers first: the avatar
-	// manager owns refs, the splash decoder holds raw (non-AddRef'd) ones.
+	// manager owns refs, other holders keep device refs.
 	if (g_avatar_manager)
 		g_avatar_manager.reset();
-	splash::shutdown();
 
 	if (imgui_initialized)
 	{
@@ -760,7 +780,6 @@ void render_t::recover_device()
 	imgui_initialized = true;
 
 	g_avatar_manager = std::make_unique<AvatarManager>(detail->device, detail->device_context);
-	splash::initialize(detail->device, detail->device_context);
 
 	detail->device_lost = false;
 	std::printf("[overlay] device recreated\n");
@@ -775,40 +794,12 @@ std::unique_ptr<AvatarManager> g_avatar_manager = nullptr;
 
 void render_t::render_visuals()
 {
-	custom_entities::update_containers();
 	if (g_avatar_manager)
 	{
 		g_avatar_manager->update();
 	}
-	radar::run();
 	esp::run();
 	deepwoken::render_visuals();
+	modnotifier::draw_toasts();
 
-	if (settings::visuals::debug_wallcheck)
-	{
-		wallcheck->draw_debug();
-	}
-
-	static bool radar_wallcheck_cached = false;
-	static auto last_cache_time = std::chrono::steady_clock::now();
-	auto now = std::chrono::steady_clock::now();
-	if (settings::visuals::radar_enabled)
-	{
-		bool should_cache = !radar_wallcheck_cached;
-		if (!should_cache && std::chrono::duration_cast<std::chrono::seconds>(now - last_cache_time).count() > 5)
-			should_cache = true;
-		if (should_cache)
-		{
-			radar_wallcheck_cached = wallcheck->cache_workspace();
-			last_cache_time = now;
-		}
-	}
-	else
-	{
-		radar_wallcheck_cached = false;
-	}
-
-	Menu::DrawWatermark();
-	Menu::DrawKeybindList();
-	Menu::DrawFpsCounter();
 }

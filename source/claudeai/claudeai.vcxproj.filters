@@ -87,19 +87,19 @@
     <ClCompile Include="src\features\esp\parser\meshparser.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\features\explorer\explorer.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\lighting\fog\fog.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\lighting\shadows\shadows.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="src\render\textures\texture.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\features\deepwoken\deepwoken.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\features\modnotifier\modnotifier.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\features\leaderboard\leaderboard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\features\stealers\stealers.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\cache\bodyparts\bodyparts.cpp">
@@ -117,31 +117,16 @@
     <ClCompile Include="src\features\movement\speed\speed.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\features\movement\tickrate\tickrate.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="src\game\rescan\rescan.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\features\explorer\texture\explorer_textures.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="ext\imgui\texteditor.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\menu\console\console.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\menu\menu.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\features\config\config.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\wallcheck\wallcheck.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\cache\custom_entities\custom_entities.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\features\avatarmanager\avatarmanager.cpp">
@@ -156,43 +141,13 @@
     <ClCompile Include="src\features\movement\noclip\noclip.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\features\lighting\clocktime\clocktime.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="ext\imgui\addons\imgui_notification.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\lighting\exposure\exposure.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\lighting\skybox\skybox.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\movement\jump\jump.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\movement\gravity\gravity.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\memory\memory.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\features\exploits\antiafk\antiafk.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\exploits\client\fpscaps.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\features\exploits\freezeplayer\freezeplayer.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="src\gamesupport\gamesupport.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\gamesupport\LumberTycoon2\lt2.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="src\menu\rardar\radar.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
@@ -491,22 +446,22 @@
     <ClInclude Include="src\features\esp\parser\meshparser.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\explorer\explorer.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\lighting\fog\fog.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\lighting\shadows\shadows.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="src\render\textures\texture.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\features\deepwoken\deepwoken.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\deepwoken\parry_db.h">
+    <ClInclude Include="src\features\modnotifier\modnotifier.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\features\modnotifier\staff_db.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\features\leaderboard\leaderboard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\features\stealers\stealers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\cache\bodyparts\bodyparts.h">
@@ -524,22 +479,10 @@
     <ClInclude Include="src\features\movement\speed\speed.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\movement\tickrate\tickrate.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="src\game\rescan\rescan.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\explorer\decompiler\decompiler.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="ext\imgui\texteditor.hpp">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\explorer\globals.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\menu\console\console.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\menu\menu.h">
@@ -677,15 +620,6 @@
     <ClInclude Include="ext\zstd\zstd_errors.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\wallcheck\obb.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\wallcheck\wallcheck.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\cache\custom_entities\custom_entities.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="src\features\avatarmanager\avatarmanager.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -701,9 +635,6 @@
     <ClInclude Include="ext\font\arial.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\lighting\clocktime\clocktime.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="ext\dicons\warn.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -713,43 +644,16 @@
     <ClInclude Include="ext\imgui\resources\fonts\font_montserrat_medium.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\lighting\exposure\exposure.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\lighting\skybox\skybox.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\movement\jump\jump.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\movement\gravity\gravity.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="src\Offsets\FFlags.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\memory\memory.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\features\exploits\antiafk\antiafk.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\exploits\client\fpscaps.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\features\exploits\freezeplayer\freezeplayer.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="src\gamesupport\gamesupport.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="src\gamesupport\LumberTycoon2\lt2.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="ext\include.hxx">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\menu\rardar\radar.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

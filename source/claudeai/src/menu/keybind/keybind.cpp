@@ -421,6 +421,30 @@ namespace keybind
 		return false;
 	}
 
+	bool consumed_press(keybind_t& kb)
+	{
+		if (kb.key == 0)
+		{
+			kb.was_pressed = false;
+			return false;
+		}
+
+		// Same focus gate as is_active(): presses only count while the
+		// game window is foreground (with WS_EX_NOACTIVATE that stays
+		// true while the menu is open). Unfocused polls reset the edge
+		// tracker so a held key cannot fire late on re-focus.
+		if (GetForegroundWindow() != game::get_roblox_window())
+		{
+			kb.was_pressed = false;
+			return false;
+		}
+
+		const bool is_pressed = (GetAsyncKeyState(kb.key) & 0x8000) != 0;
+		const bool edge = is_pressed && !kb.was_pressed;
+		kb.was_pressed = is_pressed;
+		return edge;
+	}
+
 	ImGuiKey vk_to_imgui_key(int vk)
 	{
 		if (vk >= 'A' && vk <= 'Z') return static_cast<ImGuiKey>(ImGuiKey_A + (vk - 'A'));

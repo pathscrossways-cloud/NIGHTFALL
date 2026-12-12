@@ -93,21 +93,21 @@
     <OutDir>$(SolutionDir)build\</OutDir>
     <IntDir>$(SolutionDir)build\anti\</IntDir>
     <VcpkgTriplet>x64-windows-static</VcpkgTriplet>
-    <IncludePath>ext\Clipper2Lib\include;ext\Clipper2Lib\include\clipper2;ext;ext\ft\freetype\include;src;ext\json;ext\imgui;ext\zstd;ext\blake3;src\render;src\features\explorer;$(IncludePath)</IncludePath>
+    <IncludePath>ext\Clipper2Lib\include;ext\Clipper2Lib\include\clipper2;ext;ext\ft\freetype\include;src;ext\json;ext\imgui;ext\zstd;ext\blake3;src\render;$(IncludePath)</IncludePath>
     <LibraryPath>ext\imgui\include;ext;ext\zstd;ext\libs;ext\ft\freetype\lib\x64;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <OutDir>$(SolutionDir)build\</OutDir>
     <IntDir>$(SolutionDir)build\anti\</IntDir>
     <VcpkgTriplet>x64-windows-static</VcpkgTriplet>
-    <IncludePath>ext\Clipper2Lib\include;ext\Clipper2Lib\include\clipper2;ext;ext\ft\freetype\include;src;ext\json;ext\imgui;ext\zstd;ext\blake3;src\render;src\features\explorer;$(IncludePath)</IncludePath>
+    <IncludePath>ext\Clipper2Lib\include;ext\Clipper2Lib\include\clipper2;ext;ext\ft\freetype\include;src;ext\json;ext\imgui;ext\zstd;ext\blake3;src\render;$(IncludePath)</IncludePath>
     <LibraryPath>ext\imgui\include;ext;ext\zstd;ext\libs;ext\ft\freetype\lib\x64;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ASan|x64'">
     <OutDir>$(SolutionDir)build-asan\</OutDir>
     <IntDir>$(SolutionDir)build-asan-obj\</IntDir>
     <VcpkgTriplet>x64-windows-static</VcpkgTriplet>
-    <IncludePath>ext\Clipper2Lib\include;ext\Clipper2Lib\include\clipper2;ext;ext\ft\freetype\include;src;ext\json;ext\imgui;ext\zstd;ext\blake3;src\render;src\features\explorer;$(IncludePath)</IncludePath>
+    <IncludePath>ext\Clipper2Lib\include;ext\Clipper2Lib\include\clipper2;ext;ext\ft\freetype\include;src;ext\json;ext\imgui;ext\zstd;ext\blake3;src\render;$(IncludePath)</IncludePath>
     <LibraryPath>ext\imgui\include;ext;ext\zstd;ext\libs;ext\ft\freetype\lib\x64;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
@@ -210,7 +210,6 @@
     <ClCompile Include="ext\Clipper2Lib\src\clipper.engine.cpp" />
     <ClCompile Include="ext\Clipper2Lib\src\clipper.offset.cpp" />
     <ClCompile Include="ext\Clipper2Lib\src\clipper.rectclip.cpp" />
-    <!-- Removed: ext\dicons\explorer_textures.cpp - duplicate of src\features\explorer\texture\explorer_textures.cpp -->
     <ClCompile Include="ext\imgui\addons\imgui_addons.cpp" />
     <ClCompile Include="ext\imgui\addons\imgui_notification.cpp" />
     <ClCompile Include="ext\imgui\backends\imgui_impl_dx11.cpp" />
@@ -224,42 +223,27 @@
     <ClCompile Include="ext\imgui\texteditor.cpp" />
     <ClCompile Include="src\cache\bodyparts\bodyparts.cpp" />
     <ClCompile Include="src\cache\cache.cpp" />
-    <ClCompile Include="src\cache\custom_entities\custom_entities.cpp" />
     <ClCompile Include="src\gamesupport\gamesupport.cpp" />
-    <ClCompile Include="src\gamesupport\LumberTycoon2\lt2.cpp" />
     <ClCompile Include="src\features\deepwoken\deepwoken.cpp" />
+    <ClCompile Include="src\features\modnotifier\modnotifier.cpp" />
+    <ClCompile Include="src\features\leaderboard\leaderboard.cpp" />
+    <ClCompile Include="src\features\stealers\stealers.cpp" />
     <ClCompile Include="src\features\avatarmanager\avatarmanager.cpp" />
-    <ClCompile Include="src\features\exploits\antiafk\antiafk.cpp" />
-    <ClCompile Include="src\features\exploits\client\fpscaps.cpp" />
-    <ClCompile Include="src\features\exploits\freezeplayer\freezeplayer.cpp" />
-    <ClCompile Include="src\features\explorer\texture\explorer_textures.cpp" />
-    <ClCompile Include="src\features\lighting\clocktime\clocktime.cpp" />
-    <ClCompile Include="src\features\lighting\exposure\exposure.cpp" />
-    <ClCompile Include="src\features\lighting\skybox\skybox.cpp" />
     <ClCompile Include="src\features\movement\fly\fly.cpp" />
-    <ClCompile Include="src\features\movement\gravity\gravity.cpp" />
-    <ClCompile Include="src\features\movement\jump\jump.cpp" />
     <ClCompile Include="src\features\movement\movement.cpp" />
     <ClCompile Include="src\features\movement\speed\speed.cpp" />
-    <ClCompile Include="src\features\movement\tickrate\tickrate.cpp" />
     <ClCompile Include="src\features\exploits\headless\headless.cpp" />
     <ClCompile Include="src\features\exploits\korblox\korblox.cpp" />
     <ClCompile Include="src\features\movement\noclip\noclip.cpp" />
     <ClCompile Include="src\features\esp\esp.cpp" />
     <ClCompile Include="src\features\esp\parser\meshparser.cpp" />
-    <ClCompile Include="src\features\explorer\explorer.cpp" />
-    <ClCompile Include="src\features\lighting\fog\fog.cpp" />
-    <ClCompile Include="src\features\lighting\shadows\shadows.cpp" />
-    <ClCompile Include="src\features\menu\console\console.cpp" />
     <ClCompile Include="src\memory\memory.cpp" />
     <ClCompile Include="src\menu\menu.cpp" />
-    <ClCompile Include="src\menu\splash\splash.cpp" />
     <ClCompile Include="src\features\config\config.cpp" />
     <ClCompile Include="src\game\game.cpp" />
     <ClCompile Include="src\game\rescan\rescan.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="src\menu\keybind\keybind.cpp" />
-    <ClCompile Include="src\menu\rardar\radar.cpp" />
     <ClCompile Include="src\render\3d\main_api.cpp" />
     <ClCompile Include="src\render\3d\parsers\mtl_parser.cpp" />
     <ClCompile Include="src\render\3d\parsers\obj_parser.cpp" />
@@ -268,7 +252,6 @@
     <ClCompile Include="src\render\textures\texture.cpp" />
     <ClCompile Include="src\sdk\sdk.cpp" />
     <ClCompile Include="src\stb_image_impl.cpp" />
-    <ClCompile Include="src\wallcheck\wallcheck.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="resources.rc" />
@@ -408,43 +391,27 @@
     <ClInclude Include="ext\include.hxx" />
     <ClInclude Include="src\cache\bodyparts\bodyparts.h" />
     <ClInclude Include="src\cache\cache.h" />
-    <ClInclude Include="src\cache\custom_entities\custom_entities.h" />
     <ClInclude Include="src\gamesupport\gamesupport.h" />
-    <ClInclude Include="src\gamesupport\LumberTycoon2\lt2.h" />
     <ClInclude Include="src\features\avatarmanager\avatarmanager.h" />
-    <ClInclude Include="src\features\exploits\antiafk\antiafk.h" />
-    <ClInclude Include="src\features\exploits\client\fpscaps.h" />
-    <ClInclude Include="src\features\exploits\freezeplayer\freezeplayer.h" />
-    <ClInclude Include="src\features\explorer\decompiler\decompiler.h" />
-    <ClInclude Include="src\features\explorer\globals.h" />
-    <ClInclude Include="src\features\lighting\clocktime\clocktime.h" />
-    <ClInclude Include="src\features\lighting\exposure\exposure.h" />
-    <ClInclude Include="src\features\lighting\skybox\skybox.h" />
     <ClInclude Include="src\features\movement\fly\fly.h" />
-    <ClInclude Include="src\features\movement\gravity\gravity.h" />
-    <ClInclude Include="src\features\movement\jump\jump.h" />
     <ClInclude Include="src\features\movement\movement.h" />
     <ClInclude Include="src\features\movement\speed\speed.h" />
-    <ClInclude Include="src\features\movement\tickrate\tickrate.h" />
     <ClInclude Include="src\features\exploits\headless\headless.h" />
     <ClInclude Include="src\features\exploits\korblox\korblox.h" />
     <ClInclude Include="src\features\movement\noclip\noclip.h" />
     <ClInclude Include="src\features\esp\esp.h" />
     <ClInclude Include="src\features\esp\parser\meshparser.h" />
-    <ClInclude Include="src\features\explorer\explorer.h" />
     <ClInclude Include="src\features\deepwoken\deepwoken.h" />
-    <ClInclude Include="src\features\deepwoken\parry_db.h" />
-    <ClInclude Include="src\features\lighting\fog\fog.h" />
-    <ClInclude Include="src\features\lighting\shadows\shadows.h" />
-    <ClInclude Include="src\features\menu\console\console.h" />
+    <ClInclude Include="src\features\modnotifier\modnotifier.h" />
+    <ClInclude Include="src\features\modnotifier\staff_db.h" />
+    <ClInclude Include="src\features\leaderboard\leaderboard.h" />
+    <ClInclude Include="src\features\stealers\stealers.h" />
     <ClInclude Include="src\memory\memory.h" />
     <ClInclude Include="src\menu\menu.h" />
-    <ClInclude Include="src\menu\splash\splash.h" />
     <ClInclude Include="src\features\config\config.h" />
     <ClInclude Include="src\game\game.h" />
     <ClInclude Include="src\game\rescan\rescan.h" />
     <ClInclude Include="src\menu\keybind\keybind.h" />
-    <ClInclude Include="src\menu\rardar\radar.h" />
     <ClInclude Include="src\render\3d\main_api.hpp" />
     <ClInclude Include="src\render\3d\parsers\mtl_parser.hpp" />
     <ClInclude Include="src\render\3d\parsers\obj_parser.hpp" />
@@ -458,8 +425,6 @@
     <ClInclude Include="src\Offsets\OffsetUpdater.hpp" />
     <ClInclude Include="src\sdk\sdk.h" />
     <ClInclude Include="src\settings.h" />
-    <ClInclude Include="src\wallcheck\obb.h" />
-    <ClInclude Include="src\wallcheck\wallcheck.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="ext\dicons\dex_icons_loader.inc" />

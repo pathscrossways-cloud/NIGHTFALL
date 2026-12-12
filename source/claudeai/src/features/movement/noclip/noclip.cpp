@@ -6,6 +6,7 @@
 #include <memory/memory.h>
 #include <Offsets/Offsets.hpp>
 #include <settings.h>
+#include <menu/keybind/keybind.h>
 
 #include <thread>
 #include <chrono>
@@ -13,8 +14,16 @@
 
 void movement::noclip::run()
 {
+	keybind::keybind_t noclip_kb{}; // toggle bind (new; noclip previously had none)
+
 	while (true)
 	{
+		// Toggle bind: one press flips the enabled flag itself (shared
+		// with the menu checkbox; key==0 leaves checkbox-only control).
+		noclip_kb.key = settings::movement::noclip::keybind;
+		if (keybind::consumed_press(noclip_kb))
+			settings::movement::noclip::enabled = !settings::movement::noclip::enabled;
+
 		try
 		{
 			if (!game::datamodel.address)

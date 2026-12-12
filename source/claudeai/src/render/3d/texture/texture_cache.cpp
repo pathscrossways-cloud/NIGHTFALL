@@ -212,7 +212,14 @@ bool c_texture_cache::decode_texture(const std::string& user_id, int texture_ind
         return false;
     }
 
-    size_t pixel_count = width * height * 4;
+    // width*height*4 in int arithmetic overflows before promotion for
+    // hostile/huge images; compute in size_t and cap avatar textures.
+    if (static_cast<size_t>(width) > 16384 || static_cast<size_t>(height) > 16384) {
+        stbi_image_free(pixels);
+        texture->decoding.store(false, std::memory_order_release);
+        return false;
+    }
+    size_t pixel_count = static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
 
     texture->pixels.resize(pixel_count);
     std::memcpy(texture->pixels.data(), pixels, pixel_count);
@@ -256,7 +263,12 @@ bool c_texture_cache::decode_face_texture(const std::string& user_id,
         return false;
     }
 
-    size_t pixel_count = width * height * 4;
+    if (static_cast<size_t>(width) > 16384 || static_cast<size_t>(height) > 16384) {
+        stbi_image_free(pixels);
+        texture->decoding.store(false, std::memory_order_release);
+        return false;
+    }
+    size_t pixel_count = static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
 
     texture->pixels.resize(pixel_count);
     std::memcpy(texture->pixels.data(), pixels, pixel_count);

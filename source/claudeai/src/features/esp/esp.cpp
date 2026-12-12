@@ -16,12 +16,10 @@
 #include <settings.h>
 #include <game/game.h>
 #include <cache/cache.h>
-#include <cache/custom_entities/custom_entities.h>
 #include <cache/bodyparts/bodyparts.h>
 #include <render/render.h>
 #include <memory/memory.h>
 #include <offsets/offsets.hpp>
-#include <wallcheck/wallcheck.h>
 #include "../../font/config/font_config.h"
 #include <features/avatarmanager/avatarmanager.h>
 
@@ -945,10 +943,18 @@ void esp::run()
 
 	// Snapshot with minimal lock time
 	std::vector<cache::entity_t> snapshot;
+	std::uint64_t local_instance_snapshot = 0;
+	std::uint64_t local_team_snapshot = 0;
 	{
 		std::lock_guard<std::mutex> lock(cache::mtx);
 		snapshot.reserve(cache::cached_players.size());
 		snapshot = cache::cached_players;
+		// Capture scalar local-player fields here too: reading
+		// cached_local_player unlocked below races the cache thread's
+		// copy-assign under cache::mtx (proven unlocked access; scalars
+		// only, but same discipline as the parts snapshot at ~971).
+		local_instance_snapshot = cache::cached_local_player.instance.address;
+		local_team_snapshot = cache::cached_local_player.team;
 	}
 
 	std::uint64_t local_player_address = 0;
@@ -957,19 +963,6 @@ void esp::run()
 		local_player_address = memory->read<std::uint64_t>(game::players.address + Offsets::Player::LocalPlayer);
 	}
 
-	static bool wallcheck_cached = false;
-	if (settings::visuals::debug_wallcheck && !wallcheck_cached)
-	{
-		wallcheck_cached = wallcheck->cache_workspace();
-	}
-
-	math::vector3 camera_pos{};
-	bool has_camera = false;
-	if (settings::visuals::debug_wallcheck && game::camera != 0)
-	{
-		camera_pos = memory->read<math::vector3>(game::camera + Offsets::Camera::Position);
-		has_camera = true;
-	}
 
 	// Pre-compute local player position for ESP max distance filter
 	math::vector3 esp_local_pos{};
@@ -1024,7 +1017,7 @@ void esp::run()
 		}
 
 		const bool is_local_player = (entity.instance.address == local_player_address) ||
-		(cache::cached_local_player.instance.address != 0 && entity.instance.address == cache::cached_local_player.instance.address);
+		(local_instance_snapshot != 0 && entity.instance.address == local_instance_snapshot);
 
 		// Early skip for disabled player types
 		if ((is_local_player && !settings::visuals::enable_client) ||
@@ -1040,17 +1033,11 @@ void esp::run()
 		}
 
 		// Skip teammates
-		if (!is_local_player && settings::visuals::teamcheck && entity.team != 0 && entity.team == cache::cached_local_player.team)
+		if (!is_local_player && settings::visuals::teamcheck && entity.team != 0 && entity.team == local_team_snapshot)
 		{
 			continue;
 		}
 
-		// Skip whitelisted players if ignore setting is on
-		bool is_whitelisted_player = !is_local_player && settings::playerlist::is_whitelisted(entity.name);
-		if (is_whitelisted_player && settings::visuals::ignore_whitelisted)
-		{
-			continue;
-		}
 
 		// Skip players beyond max distance
 		if (!is_local_player && settings::visuals::max_distance_enabled && esp_has_local_pos)
@@ -1145,41 +1132,6 @@ void esp::run()
 		ImVec2 c2(right - left, bottom - top);
 
 		float opacity_multiplier = 1.0f;
-		bool is_behind_wall = false;
-		if (settings::visuals::debug_wallcheck && has_camera && wallcheck_cached)
-		{
-			math::vector3 target_pos{};
-			bool has_target = false;
-
-			auto head_it = entity.parts.find("Head");
-			if (head_it != entity.parts.end() && head_it->second.address != 0)
-			{
-				rbx::primitive_t head_prim = head_it->second.get_primitive();
-				target_pos = head_prim.get_position();
-				has_target = true;
-			}
-			else
-			{
-				auto hrp_it = entity.parts.find("HumanoidRootPart");
-				if (hrp_it != entity.parts.end() && hrp_it->second.address != 0)
-				{
-					rbx::primitive_t hrp_prim = hrp_it->second.get_primitive();
-					target_pos = hrp_prim.get_position();
-					has_target = true;
-				}
-			}
-
-			if (has_target)
-			{
-				bool is_visible = wallcheck->is_visible(camera_pos, target_pos);
-				if (!is_visible)
-				{
-					is_behind_wall = true;
-					opacity_multiplier = 0.3f;
-				}
-			}
-		}
-
 		bool want_box = is_local_player ? settings::visuals::client_box : settings::visuals::box;
 		float actual_box_left = roundf(left);
 		float actual_box_right = roundf(left) + roundf(right - left);
@@ -1249,10 +1201,7 @@ void esp::run()
 				);
 			}
 
-			if (is_whitelisted_player) box_col = helper::apply_opacity(IM_COL32(77, 255, 77, 255), opacity_multiplier * box_fade);
 
-			// Target override — red box for targeted player
-			if (!is_local_player && !settings::playerlist::target_name.empty() && entity.name == settings::playerlist::target_name)
 				box_col = helper::apply_opacity(IM_COL32(255, 50, 50, 255), opacity_multiplier * box_fade);
 
 			if (settings::visuals::box_type == 0)
@@ -1458,7 +1407,6 @@ void esp::run()
 		if (want_name)
 		{
 			std::string name_to_display = (settings::visuals::name_display_type == 0) ? entity.display_name : entity.name;
-			if (is_whitelisted_player) name_to_display = "[WL] " + name_to_display;
 			float text_width = font->CalcTextSizeA(font_size, FLT_MAX, 0.f, name_to_display.c_str()).x;
 			int text_len = static_cast<int>(name_to_display.length());
 			float actual_width = text_width + (text_len > 0 ? (text_len - 1) * 1.0f : 0.0f);
@@ -1518,12 +1466,6 @@ void esp::run()
 				name_col_start = helper::apply_opacity(name_col_start, opacity_multiplier * name_fade);
 				name_col_end = helper::apply_opacity(name_col_end, opacity_multiplier * name_fade);
 
-				if (is_whitelisted_player)
-				{
-					ImU32 wl_green = helper::apply_opacity(IM_COL32(77, 255, 77, 255), opacity_multiplier * name_fade);
-					name_col_start = wl_green;
-					name_col_end = wl_green;
-				}
 				helper::draw_text_blended(draw, font, font_size,
 					ImVec2(name_x, name_y),
 					name_col_start, name_col_end, name_to_display.c_str());
@@ -1565,7 +1507,6 @@ void esp::run()
 					);
 				}
 				name_col = helper::apply_opacity(name_col, opacity_multiplier * name_fade);
-				if (is_whitelisted_player) name_col = helper::apply_opacity(IM_COL32(77, 255, 77, 255), opacity_multiplier * name_fade);
 
 				helper::draw_text_outlined(draw, font, font_size,
 					ImVec2(name_x, name_y),
@@ -1786,18 +1727,6 @@ void esp::run()
 			}
 		}
 
-		// Target indicator below ESP box
-		if (!is_local_player && !settings::playerlist::target_name.empty() && entity.name == settings::playerlist::target_name)
-		{
-			const char* tag_text = "[TARGET]";
-			ImU32 tag_col = helper::apply_opacity(IM_COL32(255, 50, 50, 255), opacity_multiplier);
-			float tag_width = font->CalcTextSizeA(font_size, FLT_MAX, 0.f, tag_text).x;
-			float tag_y = box_bottom + 2.0f;
-			helper::draw_text_outlined(draw, font, font_size,
-				ImVec2(box_center_x - tag_width * 0.5f, tag_y),
-				tag_col, tag_text);
-		}
-
 		// MM2 role indicator — only show role label for Sheriff/Murderer, not Innocent
 		if (!is_local_player && settings::visuals::mm2_esp && entity.mm2_role > 1)
 		{
@@ -1978,134 +1907,4 @@ void esp::run()
 
 	}
 
-	if (settings::custom_entities::show_custom_entities)
-	{
-		std::vector<settings::custom_entities::custom_container_t> containers_snapshot;
-		{
-			std::lock_guard<std::mutex> lock(custom_entities::containers_mtx);
-			containers_snapshot = settings::custom_entities::containers;
-		}
-
-		for (const auto& container : containers_snapshot)
-		{
-			if (!container.enabled) continue;
-
-			for (const auto& custom_entity : container.entities)
-			{
-				if (!custom_entity.enabled) continue;
-
-				cache::entity_t entity;
-				entity.instance = custom_entity.instance;
-				entity.name = custom_entity.name;
-				entity.display_name = custom_entity.name;
-
-				for (const auto& part_pair : custom_entity.parts)
-				{
-					entity.parts[part_pair.first] = part_pair.second.part;
-				}
-
-				bool valid = false;
-				float left = FLT_MAX, top = FLT_MAX;
-				float right = -FLT_MAX, bottom = -FLT_MAX;
-
-				static const math::vector3 corners[8] = {
-					{ -1, -1, -1 },
-					{ 1, -1, -1 },
-					{ -1, 1, -1 },
-					{ 1, 1, -1 },
-					{ -1, -1, 1 },
-					{ 1, -1, 1 },
-					{ -1, 1, 1 },
-					{ 1, 1, 1 }
-				};
-
-				for (const auto& part_pair : custom_entity.parts)
-				{
-					if (!part_pair.second.part.address) continue;
-
-					try
-					{
-						rbx::part_t part_copy = part_pair.second.part;
-						rbx::primitive_t primitive = part_copy.get_primitive();
-						if (!primitive.address) continue;
-
-						math::vector3 pos = primitive.get_position();
-						math::vector3 size = primitive.get_size();
-						math::matrix3 rot = primitive.get_rotation();
-
-						if (size.x == 0 || size.y == 0 || size.z == 0)
-							continue;
-
-						for (const auto& corner : corners)
-						{
-							math::vector3 world = pos + rot * math::vector3
-							{
-								corner.x * size.x * 0.5f,
-								corner.y * size.y * 0.5f,
-								corner.z * size.z * 0.5f
-							};
-
-							math::vector2 out{};
-							if (game::visengine.world_to_screen(world, out, dims, view))
-							{
-								valid = true;
-								left = min(left, out.x);
-								top = min(top, out.y);
-								right = max(right, out.x);
-								bottom = max(bottom, out.y);
-							}
-						}
-					}
-					catch (...)
-					{
-						continue;
-					}
-				}
-
-				if (!valid || left >= right || top >= bottom) continue;
-
-				ImDrawList* draw = ImGui::GetBackgroundDrawList();
-
-				if (settings::visuals::box)
-				{
-					ImVec2 c1 = { left, top };
-					ImVec2 c2 = { right - left, bottom - top };
-					ImU32 box_col = IM_COL32(
-						static_cast<int>(settings::visuals::box_color[0] * 255.f),
-						static_cast<int>(settings::visuals::box_color[1] * 255.f),
-						static_cast<int>(settings::visuals::box_color[2] * 255.f),
-						static_cast<int>(settings::visuals::box_color[3] * 255.f)
-					);
-					helper::box(c1, c2, box_col);
-				}
-
-				if (settings::visuals::name)
-				{
-					std::string name_to_display = entity.name;
-					ImVec2 text_pos = { left, top - 20.f };
-					ImU32 name_col = IM_COL32(
-						static_cast<int>(settings::visuals::name_color[0] * 255.f),
-						static_cast<int>(settings::visuals::name_color[1] * 255.f),
-						static_cast<int>(settings::visuals::name_color[2] * 255.f),
-						static_cast<int>(settings::visuals::name_color[3] * 255.f)
-					);
-					helper::draw_text_outlined(draw, nullptr, 13.f, text_pos, name_col, name_to_display.c_str());
-				}
-
-				if (settings::visuals::distance)
-				{
-					char distance_str[32];
-					snprintf(distance_str, sizeof(distance_str), "%.0f studs", custom_entity.distance);
-					ImVec2 text_pos = { left, bottom + 5.f };
-					ImU32 dist_col = IM_COL32(
-						static_cast<int>(settings::visuals::distance_color[0] * 255.f),
-						static_cast<int>(settings::visuals::distance_color[1] * 255.f),
-						static_cast<int>(settings::visuals::distance_color[2] * 255.f),
-						static_cast<int>(settings::visuals::distance_color[3] * 255.f)
-					);
-					helper::draw_text_outlined(draw, nullptr, 13.f, text_pos, dist_col, distance_str);
-				}
-			}
-		}
-	}
 }

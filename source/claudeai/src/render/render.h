@@ -36,6 +36,10 @@ struct detail_t {
 	int bounds_h = 0;
 	bool bounds_valid = false;
 	bool click_through = true;
+	// Text-input activation state machine (render.cpp): true while ImGui
+	// wants text input, during which WS_EX_NOACTIVATE is temporarily lifted.
+	bool want_text_input = false;
+	bool text_input_active = false;
 	// Set when Present reports DEVICE_REMOVED/RESET/HUNG; end_render then
 	// recreates the device (see render_t::recover_device).
 	bool device_lost = false;
@@ -57,7 +61,9 @@ public:
 	// false when there is no valid target (Roblox closed or minimized).
 	bool update_bounds();
 	// Toggles click-through and topmost state based on menu visibility.
-	void apply_window_style();
+	// WS_EX_NOACTIVATE is always present unless allow_activation (text
+	// input exception), so the overlay never steals keyboard focus.
+	void apply_window_style(bool allow_activation = false);
 
 	bool create_device(bool show_error = true);
 	bool create_window();

@@ -3,6 +3,7 @@
 #include <Offsets/OffsetUpdater.hpp>
 #include <Offsets/SelfUpdate.hpp>
 #include <features/config/config.h>
+#include <features/modnotifier/modnotifier.h>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -122,7 +123,8 @@ int main(int argc, char** argv)
             set_dpi_context(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4))); // PER_MONITOR_AWARE_V2
     }
 
-    // Resolve configs/offsets relative to the exe, not the launch directory.
+    // Resolve offsets relative to the exe, not the launch directory.
+    // (Configs use absolute shared paths via config::base_dir(); see config.cpp.)
     {
         char exe_path[MAX_PATH]{};
         const DWORD length = GetModuleFileNameA(nullptr, exe_path, MAX_PATH);
@@ -369,6 +371,7 @@ int main(int argc, char** argv)
     }
 
     std::thread(cache::run).detach();
+    std::thread(modnotifier::run).detach();
     std::this_thread::sleep_for(std::chrono::milliseconds(25));
 
     if (!InitializeStorage())
@@ -382,18 +385,8 @@ int main(int argc, char** argv)
     std::thread(AutoRescanHandler).detach();
     std::thread(movement::noclip::run).detach();
     std::thread(movement::run).detach();
-    std::thread(movement::gravity::run).detach();
-    std::thread(lighting::fog::run).detach();
-    std::thread(lighting::exposure::run).detach();
-    std::thread(lighting::clocktime::run).detach();
-    std::thread(lighting::shadows::run).detach();
-    std::thread(lighting::skybox::run).detach();
     std::thread(exploits::headless::run).detach();
     std::thread(exploits::korblox::run).detach();
-    std::thread(exploits::antiafk::run).detach();
-    std::thread(exploits::fpscaps::run).detach();
-    std::thread(exploits::freezeplayer::run).detach();
-    std::thread(menu::console::run).detach();
     std::thread(deepwoken::run).detach();
     std::this_thread::sleep_for(std::chrono::milliseconds(25));
 
@@ -443,10 +436,6 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    // Startup finished. The console monitor thread hides the terminal window
-    // from this point on when hide_console is enabled (default). Keeping the
-    // flag here means startup errors and version prompts stay visible.
-    settings::menu::console_startup_complete = true;
 
     static auto last_pid_check = std::chrono::steady_clock::now();
 
@@ -485,19 +474,14 @@ int main(int argc, char** argv)
         }
 
         render->render_visuals();
-        Menu::DrawSplash();
 
-        if (render->running && !Menu::IsSplashActive())
+        if (render->running)
         {
             render->render_menu();
         }
 
         render->end_render();
 
-        if (settings::menu::performance_mode)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
     }
 
     return 0;

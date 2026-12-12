@@ -10,9 +10,17 @@ namespace config
 		std::string path;
 	};
 
+	// Shared per-user base: %LOCALAPPDATA%\NIGHTFALL (SHGetKnownFolderPath,
+	// LOCALAPPDATA env fallback, exe dir as last resort). All config paths
+	// below derive from it so every exe copy on this PC shares profiles.
+	std::string base_dir();
+	std::string external_config_path();
 	std::string get_config_directory();
 	std::string get_config_path(const std::string& name);
 	bool ensure_config_directory();
+	// One-time silent copy of legacy exe-local configs\ into the shared
+	// base (never overwrites). Called from ensure/load paths.
+	void migrate_legacy_configs_once();
 
 	std::vector<config_info_t> get_config_list();
 	bool save_config(const std::string& name);
@@ -27,11 +35,8 @@ namespace external_config
 {
 	inline std::string cheat_name = "NIGHTFALL";
 	inline std::string autoload_config = "";
-	inline bool hide_console = true;
 	inline bool offsets_auto_update = true;
 	inline std::string offsets_provider_url = "";
-	inline bool splash_enabled = true;
-	inline std::string splash_folder = "splash";
 
 	void load();
 	void save();

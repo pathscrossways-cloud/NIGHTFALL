@@ -372,6 +372,19 @@ void cache::run()
 				entity.display_name = player.get_display_name();
 				entity.team = memory->read<std::uint64_t>(player.address + Offsets::Player::Team);
 
+				// UserId for mod-notifier staff lookup (generic path only:
+				// here entity.instance is the Player object). Plausibility
+				// gate rejects garbage slots: real ids fit well under 1e12
+				// (embedded staff DB max is ~1.09e10, above 2^31, so a
+				// 2^31 cap would wrongly reject known staff ids).
+				try
+				{
+					const std::uint64_t uid = memory->read<std::uint64_t>(player.address + Offsets::Player::UserId);
+					if (uid >= 1 && uid < 1000000000000ULL)
+						entity.userid = uid;
+				}
+				catch (...) {}
+
 				// Read team color from Team instance's BrickColor
 				if (entity.team != 0 && entity.team != 0xFFFFFFFFFFFFFFFF)
 				{
