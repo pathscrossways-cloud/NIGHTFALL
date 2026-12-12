@@ -30,6 +30,7 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <typeinfo>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -198,6 +199,23 @@ namespace
 		return dt > 300 && dt < 1175;
 	}
 
+	// --- parry-pipeline diagnostics (worker thread only) ------------------
+	// Counters/state surfaced by the 5s heartbeat in run(). Without these, a
+	// dead pipeline was indistinguishable from "no enemies": every gate in
+	// scan/cue paths could fail silently and the log stayed at the header.
+	std::uintptr_t g_anim_discovered_off{ 0 };
+	// Additional multi-track holder fields found by discovery (capped).
+	// Live refl scans show one Animator's tracks spread over several
+	// holder blocks; merging the top few avoids missing attack tracks
+	// that live outside the single best block.
+	std::uintptr_t g_anim_extra_offs[3]{ 0, 0, 0 };
+	std::uint64_t g_anim_discovery_retry{ 0 };
+	bool g_anim_discovery_done{ false };
+	int g_dbg_tracks_last_tick{ 0 };
+	int g_dbg_zero_track_enemies{ 0 };
+	int g_dbg_no_animator{ 0 };
+	int g_dbg_live_children{ 0 };
+
 	std::string asset_id_from_block(const anim_block_t& block)
 	{
 		static const std::string marker = "rbxassetid://";
@@ -357,10 +375,16 @@ namespace
 
 		const rbx::instance_t humanoid = model.find_first_child("Humanoid");
 		if (!humanoid.address)
+		{
+			++g_dbg_no_animator;
 			return out;
+		}
 		const rbx::instance_t animator = humanoid.find_first_child("Animator");
 		if (!animator.address)
+		{
+			++g_dbg_no_animator;
 			return out;
+		}
 
 		const std::uintptr_t container_off = Offsets::Animator::ActiveAnimations;
 
@@ -373,7 +397,13 @@ namespace
 				collect_tracks_in_block(holder, out);
 		};
 
-		// Persisted offset first (fast path when offsets.json is correct).
+		// Persisted offset first (fast path when offsets.json is correct),
+		// then the discovered holder once known. Both are always merged
+		// (collect de-duplicates by track pointer): live refl scans show
+		// track pointers spread over SEVERAL holder blocks per Animator
+		// (animator+0x7c8, +0x7e0, +0xdd0 on this client), and the persisted
+		// block alone may yield only locomotion tracks - which previously
+		// suppressed discovery entirely and silenced every cue.
 		try_holder_at(container_off);
 
 		// Runtime structural discovery, mirroring nf-offsetdumper: the
@@ -386,18 +416,27 @@ namespace
 		// function returned empty for every enemy and animation cues could
 		// never fire at all. Cache the winning field for the session; a
 		// failed discovery retries at most every 5s, never per tick.
-		static std::uintptr_t discovered_off = 0;
-		static std::uint64_t next_discovery_retry = 0;
-		if (out.empty() && discovered_off)
-			try_holder_at(discovered_off);
-		if (out.empty() && now_ms() >= next_discovery_retry)
+		if (g_anim_discovered_off)
+			try_holder_at(g_anim_discovered_off);
+		for (std::uintptr_t extra_off : g_anim_extra_offs)
+			if (extra_off)
+				try_holder_at(extra_off);
+		// Discovery runs when nothing was found OR until it has succeeded
+		// once this session. The second clause is essential: a persisted
+		// holder that yields only locomotion tracks (out non-empty) must not
+		// starve out discovery of the blocks that hold attack tracks.
+		if ((out.empty() || !g_anim_discovery_done) && now_ms() >= g_anim_discovery_retry)
 		{
-			next_discovery_retry = now_ms() + 5000;
-			std::size_t best_tracks = 0;
-			std::uintptr_t best_off = 0;
+			g_anim_discovery_retry = now_ms() + 5000;
+			// Full one-time scan (mirrors the dumper): record every field
+			// whose holder yields tracks, then keep the best plus up to
+			// three other multi-track fields. Tracks for one Animator are
+			// spread over several holder blocks on this client, so a
+			// single-winner cache can miss the block holding attack clips.
+			std::vector<std::pair<std::size_t, std::uintptr_t>> found;
 			for (std::uintptr_t off = 0x10; off < 0x1400; off += 8)
 			{
-				if (off == container_off || off == discovered_off)
+				if (off == container_off || off == g_anim_discovered_off)
 					continue;
 				const std::uint64_t holder =
 					memory->read<std::uint64_t>(animator.address + off);
@@ -405,21 +444,35 @@ namespace
 					continue;
 				std::vector<active_anim_t> probe;
 				collect_tracks_in_block(holder, probe);
-				if (probe.size() > best_tracks)
-				{
-					best_tracks = probe.size();
-					best_off = off;
-				}
-				if (best_tracks >= 16)
-					break;
+				if (!probe.empty())
+					found.emplace_back(probe.size(), off);
 			}
-			if (best_off)
+			std::sort(found.begin(), found.end(),
+				[](const auto& a, const auto& b) {
+					if (a.first != b.first)
+						return a.first > b.first;
+					return a.second < b.second;
+				});
+			if (!found.empty())
 			{
-				discovered_off = best_off;
-				parry_logf("anim container: persisted animator+0x%llx yielded no tracks; discovered animator+0x%llx (%zu tracks)",
-					static_cast<unsigned long long>(container_off),
-					static_cast<unsigned long long>(best_off), best_tracks);
+				const std::uintptr_t best_off = found.front().second;
+				const std::size_t best_tracks = found.front().first;
+				g_anim_discovered_off = best_off;
+				g_anim_discovery_done = true;
+				int extra_count = 0;
+				for (std::size_t i = 1; i < found.size() && extra_count < 3; ++i)
+				{
+					if (found[i].first >= 2)
+						g_anim_extra_offs[extra_count++] = found[i].second;
+				}
+				parry_logf("anim container: discovered animator+0x%llx (%zu tracks, %zu candidate fields, %d extra holders; persisted=0x%llx tracks=%zu)",
+					static_cast<unsigned long long>(best_off), best_tracks,
+					found.size(), extra_count,
+					static_cast<unsigned long long>(container_off), out.size());
 				try_holder_at(best_off);
+				for (std::uintptr_t extra_off : g_anim_extra_offs)
+					if (extra_off)
+						try_holder_at(extra_off);
 			}
 			else
 			{
@@ -1941,10 +1994,24 @@ namespace
 	// so it survives animation updates.
 	void animation_cue_tick(const deepwoken::snapshot_t& s)
 	{
+		g_dbg_tracks_last_tick = 0;
+		g_dbg_zero_track_enemies = 0;
+		g_dbg_no_animator = 0;
+
 		if (!settings::deepwoken::anim_cues)
 			return;
 		if (!s.local_valid || !input_allowed())
+		{
+			// Previously silent: with local_valid stuck false (or input
+			// blocked) this returned every tick and the parry log contained
+			// literally nothing after the enable header.
+			parry_log_throttled("animtick-blocked", 5000,
+				"anim tick blocked local_valid=%d input_allowed=%d menu_visible=%d require_fg=%d mobs=%zu",
+				s.local_valid ? 1 : 0, input_allowed() ? 1 : 0,
+				Menu::m_bMenuVisible ? 1 : 0,
+				settings::deepwoken::require_foreground ? 1 : 0, s.mobs.size());
 			return;
+		}
 
 		static std::unordered_map<std::uint64_t, cue_state_t> states;
 		const std::uint64_t now = now_ms();
@@ -1957,7 +2024,12 @@ namespace
 		for (const deepwoken::entity_t& e : s.mobs)
 		{
 			if (!e.has_humanoid || e.distance < 0.6f || e.distance > max_range)
+			{
+				parry_log_throttled("animtick-filter", 5000,
+					"anim tick filtered enemy=%s has_humanoid=%d d=%.1f range=%.1f (mobs=%zu)",
+					e.name.c_str(), e.has_humanoid ? 1 : 0, e.distance, max_range, s.mobs.size());
 				continue;
+			}
 			if (!enemy_faces_local(e, s.local_position, settings::deepwoken::anim_cue_facing_dot))
 			{
 				parry_log_throttled("facing:" + e.name, 3000,
@@ -1969,6 +2041,14 @@ namespace
 			}
 
 			const std::vector<active_anim_t> anims = read_active_animations(e.instance);
+			g_dbg_tracks_last_tick += static_cast<int>(anims.size());
+			if (anims.empty())
+			{
+				++g_dbg_zero_track_enemies;
+				parry_log_throttled("zero-tracks:" + e.name, 5000,
+					"zero tracks enemy=%s d=%.1f (missing Animator or empty containers)",
+					e.name.c_str(), e.distance);
+			}
 			cue_state_t& st = states[e.instance.address];
 			if (!st.first_obs)
 				st.first_obs = now;
@@ -2775,10 +2855,12 @@ namespace
 		s.local_valid = local_state(s.local_position, s.local_health, s.local_max_health);
 
 		// --- mobs ---------------------------------------------------
+		g_dbg_live_children = -1; // -1 = no Workspace.Live child found this scan
 		const rbx::instance_t live = game::workspace.find_first_child("Live");
 		if (live.address)
 		{
 			const std::vector<rbx::instance_t> children = live.get_children<rbx::instance_t>();
+			g_dbg_live_children = static_cast<int>(children.size());
 			process_live_cues(s, children);
 
 			for (const rbx::instance_t& child : children)
@@ -3222,6 +3304,7 @@ namespace deepwoken
 	{
 		snapshot_t working{};
 		std::uint64_t next_scan = 0;
+		std::uint64_t last_scan_ms = 0;
 		g_last_window_lookup = 0;
 
 		while (true)
@@ -3271,6 +3354,31 @@ namespace deepwoken
 				was_parry_debug = settings::deepwoken::parry_debug;
 			}
 
+			// Heartbeat (parry_debug only, every 5s): proves the loop is alive
+			// and shows pipeline counts even when no cue ever fires. Placed at
+			// loop top so it reports last-completed scan/tick state even if
+			// this iteration's scan throws (the catch below logs that too).
+			{
+				static std::uint64_t last_heartbeat = 0;
+				const std::uint64_t hb_now = now_ms();
+				if (settings::deepwoken::parry_debug && hb_now - last_heartbeat >= 5000)
+				{
+					last_heartbeat = hb_now;
+					parry_logf("heartbeat local_valid=%d input_allowed=%d menu=%d mobs=%zu chests=%zu campfires=%zu live_children=%d tracks_last_tick=%d zero_track_enemies=%d no_animator=%d container=persisted=0x%llx discovered=0x%llx discovery_done=%d last_scan=%llums workspace=0x%llx",
+						working.local_valid ? 1 : 0,
+						input_allowed() ? 1 : 0,
+						Menu::m_bMenuVisible ? 1 : 0,
+						working.mobs.size(), working.chests.size(), working.campfires.size(),
+						g_dbg_live_children, g_dbg_tracks_last_tick,
+						g_dbg_zero_track_enemies, g_dbg_no_animator,
+						static_cast<unsigned long long>(Offsets::Animator::ActiveAnimations),
+						static_cast<unsigned long long>(g_anim_discovered_off),
+						g_anim_discovery_done ? 1 : 0,
+						static_cast<unsigned long long>(last_scan_ms),
+						static_cast<unsigned long long>(game::workspace.address));
+				}
+			}
+
 			// Dispatch due reactions every iteration (~8ms), independent of
 			// scan cadence, so press times track their scheduled due time.
 			process_pending();
@@ -3282,6 +3390,7 @@ namespace deepwoken
 
 			if (now >= next_scan)
 			{
+				const std::uint64_t scan_started = now_ms();
 				if (scan_workspace(working))
 				{
 					{
@@ -3298,6 +3407,13 @@ namespace deepwoken
 					defense_tick(working);
 					animation_tick(working);
 				}
+				else
+				{
+					parry_log_throttled("scan-failed", 5000,
+						"scan_workspace failed workspace=0x%llx",
+						static_cast<unsigned long long>(game::workspace.address));
+				}
+				last_scan_ms = now_ms() - scan_started;
 
 				// Reaction-relevant modes scan tighter: detection latency is
 				// bounded by the scan period, and many table delays are
@@ -3313,8 +3429,33 @@ namespace deepwoken
 
 			sleep_ms(8);
 			}
+			catch (const std::exception& e)
+			{
+				// Logged (throttled): a silent catch here previously made a
+				// throwing scan/cue path indistinguishable from an idle one.
+				static std::uint64_t last_exc_log = 0;
+				const std::uint64_t exc_now = now_ms();
+				if (exc_now - last_exc_log >= 5000)
+				{
+					last_exc_log = exc_now;
+					const char* what = "unavailable";
+					try { what = e.what(); } catch (...) {}
+					parry_logf("worker exception type=%s what=%s (loop continues)",
+						typeid(e).name(), what);
+				}
+				mouse_left_up();
+				mouse_right_up();
+				sleep_ms(50);
+			}
 			catch (...)
 			{
+				static std::uint64_t last_exc_log = 0;
+				const std::uint64_t exc_now = now_ms();
+				if (exc_now - last_exc_log >= 5000)
+				{
+					last_exc_log = exc_now;
+					parry_logf("worker unknown exception (loop continues)");
+				}
 				mouse_left_up();
 				mouse_right_up();
 				sleep_ms(50);
