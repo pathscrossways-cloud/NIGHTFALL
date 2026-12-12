@@ -1690,6 +1690,7 @@ namespace
     {
         std::uint64_t track = 0;
         std::string id;
+        std::string name;
         float time = 0.f;
         float speed = 1.f;
     };
@@ -1855,6 +1856,7 @@ namespace
             if (o.anim_track_anim + 8 <= track_data.size())
                 std::memcpy(&animation, track_data.data() + o.anim_track_anim, 8);
             info.id = animation_asset_id(animation, o);
+            info.name = instance_name(animation, o);
             out.push_back(std::move(info));
         }
         return out;
@@ -1971,8 +1973,8 @@ namespace
                 std::printf(" n=%zu\n", tracks.size());
                 for (const track_info_t& t : tracks)
                 {
-                    std::printf("         t=%.2f speed=%.2f %s\n", t.time, t.speed,
-                        t.id.empty() ? "(no id)" : t.id.c_str());
+                    std::printf("         t=%.2f speed=%.2f %s name='%s'\n", t.time, t.speed,
+                        t.id.empty() ? "(no id)" : t.id.c_str(), t.name.c_str());
                 }
                 std::fflush(stdout);
             }
