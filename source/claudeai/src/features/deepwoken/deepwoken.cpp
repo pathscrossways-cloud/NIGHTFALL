@@ -1572,6 +1572,7 @@ namespace
 			bool cue = false;
 			std::string cue_ids;
 			const deepwoken::anim_time_t* cue_hit = nullptr;
+			float cue_progress_s = 0.f;
 			if (now - st.first_obs >= 700)
 			{
 				for (const active_anim_t& a : anims)
@@ -1600,7 +1601,13 @@ namespace
 							cue_ids += ")";
 						}
 						if (!cue_hit || hit->delay_ms > cue_hit->delay_ms)
+						{
 							cue_hit = hit;
+							// The table delay is measured from clip start; our
+							// detection can be slightly late, so subtract the
+							// playhead that already elapsed.
+							cue_progress_s = a.time;
+						}
 					}
 				}
 			}
@@ -1671,8 +1678,10 @@ namespace
 				const int tuned = cue_hit->delay_ms >= 0
 					? cue_hit->delay_ms
 					: settings::deepwoken::anim_cue_delay_ms;
-				parry_ms = tuned + bias + jitter;
-				dodge_ms = tuned + bias + jitter;
+				const int elapsed = std::clamp(
+					static_cast<int>(cue_progress_s * 1000.f), 0, 900);
+				parry_ms = tuned - elapsed + bias + jitter;
+				dodge_ms = tuned - elapsed + bias + jitter;
 
 				if (cue_hit->action == deepwoken::anim_action::dodge)
 				{
