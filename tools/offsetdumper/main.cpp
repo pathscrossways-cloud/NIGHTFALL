@@ -86,6 +86,7 @@ namespace
         uint64_t children_start = 0x70, children_end = 0x08;
         uint64_t class_desc = 0x18, class_name = 0x08;
         uint64_t name_container = 0x68, name = 0x00, parent = 0x60;
+        uint64_t instance_this = 0x08;
         // DataModel
         uint64_t dm_workspace = 0x168, dm_game = 0x198, dm_place = 0x1A0;
         uint64_t dm_job = 0x108, dm_place_version = 0x1BC;
@@ -104,7 +105,7 @@ namespace
         // Camera
         uint64_t cam_position = 0xE4, cam_rotation = 0xC0, cam_fov = 0x128;
         // Animation
-        uint64_t anim_active = 0x830, anim_track_anim = 0xA0;
+        uint64_t anim_active = 0x0, anim_track_anim = 0xA0;
         uint64_t anim_time = 0xC0, anim_speed = 0xBC, anim_playing = 0xA40;
         uint64_t anim_id = 0xA8;
         // FakeDataModel
@@ -148,6 +149,7 @@ namespace
         o.name_container     = off_ns(root, "Instance", "NameContainer", o.name_container);
         o.name               = off_ns(root, "Instance", "Name", o.name);
         o.parent             = off_ns(root, "Instance", "Parent", o.parent);
+        o.instance_this      = off_ns(root, "Instance", "This", o.instance_this);
         o.dm_workspace       = off_ns(root, "DataModel", "Workspace", o.dm_workspace);
         o.dm_game            = off_ns(root, "DataModel", "GameId", o.dm_game);
         o.dm_place           = off_ns(root, "DataModel", "PlaceId", o.dm_place);
@@ -1692,56 +1694,128 @@ namespace
         float speed = 1.f;
     };
 
+    // Collect distinct AnimationTrack instances reachable inside a memory block.
+    void scan_block_for_tracks(uint64_t base, uint64_t size, uint64_t track_desc,
+                               const offsets_t& o, std::vector<std::uint64_t>& out)
+    {
+        if (!is_ptr(base) || !is_ptr(track_desc))
+            return;
+        std::vector<unsigned char> buffer;
+        if (!read_block(base, size, buffer))
+            return;
+        std::unordered_map<std::uint64_t, char> seen;
+        for (std::size_t i = 0; i + 8 <= buffer.size(); i += 8)
+        {
+            std::uint64_t candidate = 0;
+            std::memcpy(&candidate, buffer.data() + i, 8);
+            if (!is_ptr(candidate) || in_module(candidate))
+                continue;
+            if (seen.find(candidate) != seen.end())
+                continue;
+            if (rdv<std::uint64_t>(candidate + o.class_desc) != track_desc)
+                continue;
+            seen.emplace(candidate, 1);
+            out.push_back(candidate);
+        }
+    }
+
     // Locate the Animator member that points at the active-animation container.
-    // The container is a map/arena holding AnimationTrack instances; rather than
-    // trusting a fixed offset we scan the Animator for a pointer whose target
-    // block contains an AnimationTrack instance, then cache the field offset.
+    //
+    // This build does not expose a stable vector slot: `Animator` inherits the
+    // Instance layout, and `Instance::This` (0x8) is an engine handle rather
+    // than the track array. The previous "first field whose target block holds
+    // a track" heuristic therefore returned 0x8, which is the self handle.
+    // Instead we evaluate every pointer field, count the tracks it reaches and
+    // accept only a real heap block that is neither the Animator itself nor an
+    // Instance. All candidates are logged so the daemon records them.
     uint64_t discover_container_offset(uint64_t animator, uint64_t track_desc, const offsets_t& o)
     {
         static uint64_t cached = 0;
         if (cached)
             return cached;
 
-        auto holder_has_track = [&](uint64_t holder) -> bool
+        auto acceptable = [&](uint64_t holder) -> bool
         {
-            std::vector<unsigned char> buffer;
-            if (!read_block(holder, 0x1000, buffer))
-                return false;
-            for (std::size_t i = 0; i + 8 <= buffer.size(); i += 8)
-            {
-                std::uint64_t candidate = 0;
-                std::memcpy(&candidate, buffer.data() + i, 8);
-                if (!is_ptr(candidate) || in_module(candidate))
-                    continue;
-                if (rdv<std::uint64_t>(candidate + o.class_desc) != track_desc)
-                    continue;
-                return true;
-            }
-            return false;
+            return is_ptr(holder) && !in_module(holder)
+                && holder != animator && class_name(holder, o).empty();
         };
 
-        // Reuse the persisted offset when it still validates.
-        if (o.anim_active)
+        // Fast path: the persisted slot is still an independent, track-bearing
+        // block. (Skipped when it points at the Animator or another Instance.)
+        if (o.anim_active && o.anim_active != o.instance_this)
         {
             const uint64_t holder = rdv<uint64_t>(animator + o.anim_active);
-            if (is_ptr(holder) && !in_module(holder) && holder_has_track(holder))
+            if (acceptable(holder))
             {
-                cached = o.anim_active;
-                return cached;
+                std::vector<std::uint64_t> tracks;
+                scan_block_for_tracks(holder, 0x2000, track_desc, o, tracks);
+                if (!tracks.empty())
+                {
+                    cached = o.anim_active;
+                    std::printf("[anim] using persisted ActiveAnimations at animator+0x%llx (%zu tracks)\n",
+                        static_cast<unsigned long long>(cached), tracks.size());
+                    return cached;
+                }
             }
         }
+
+        struct candidate_t
+        {
+            uint64_t off = 0;
+            uint64_t holder = 0;
+            std::size_t tracks = 0;
+            bool self = false;
+            bool instance = false;
+        };
+        std::vector<candidate_t> candidates;
 
         for (uint64_t off = 0; off < 0x1400; off += 8)
         {
             const uint64_t holder = rdv<uint64_t>(animator + off);
             if (!is_ptr(holder) || in_module(holder))
                 continue;
-            if (!holder_has_track(holder))
+            std::vector<std::uint64_t> tracks;
+            scan_block_for_tracks(holder, 0x2000, track_desc, o, tracks);
+            if (tracks.empty())
                 continue;
-            cached = off;
-            std::printf("[anim] discovered ActiveAnimations at animator+0x%llx\n",
-                static_cast<unsigned long long>(off));
-            return off;
+
+            candidate_t c;
+            c.off = off;
+            c.holder = holder;
+            c.tracks = tracks.size();
+            c.self = (holder == animator);
+            c.instance = !class_name(holder, o).empty();
+            candidates.push_back(c);
+        }
+
+        std::vector<std::uint64_t> direct;
+        scan_block_for_tracks(animator, 0x2000, track_desc, o, direct);
+
+        for (const candidate_t& c : candidates)
+            std::printf("[animdiag] field +0x%llx holder 0x%llx self=%d instance=%d tracks=%zu\n",
+                static_cast<unsigned long long>(c.off),
+                static_cast<unsigned long long>(c.holder),
+                c.self ? 1 : 0, c.instance ? 1 : 0, c.tracks);
+        if (!direct.empty())
+            std::printf("[animdiag] animator inline tracks=%zu (no single container)\n",
+                direct.size());
+
+        const candidate_t* best = nullptr;
+        for (const candidate_t& c : candidates)
+        {
+            if (c.self || c.instance)
+                continue;
+            if (!best || c.tracks > best->tracks
+                || (c.tracks == best->tracks && c.off < best->off))
+                best = &c;
+        }
+
+        if (best)
+        {
+            cached = best->off;
+            std::printf("[anim] discovered ActiveAnimations at animator+0x%llx (%zu tracks)\n",
+                static_cast<unsigned long long>(cached), best->tracks);
+            return cached;
         }
 
         return 0;
@@ -1759,30 +1833,19 @@ namespace
         const uint64_t container_off = discover_container_offset(animator, track_desc, o);
         if (!container_off)
             return out;
+
+        std::vector<std::uint64_t> tracks;
         const uint64_t holder = rdv<uint64_t>(animator + container_off);
-        std::vector<unsigned char> buffer;
-        if (!is_ptr(holder) || !read_block(holder, 0x2000, buffer))
-            return out;
+        scan_block_for_tracks(holder, 0x2000, track_desc, o, tracks);
 
-        std::unordered_map<std::uint64_t, char> seen;
-        for (std::size_t i = 0; i + 8 <= buffer.size(); i += 8)
+        for (std::uint64_t track : tracks)
         {
-            std::uint64_t candidate = 0;
-            std::memcpy(&candidate, buffer.data() + i, 8);
-            if (!is_ptr(candidate) || in_module(candidate))
-                continue;
-            if (seen.find(candidate) != seen.end())
-                continue;
-            if (rdv<std::uint64_t>(candidate + o.class_desc) != track_desc)
-                continue;
-            seen.emplace(candidate, 1);
-
             std::vector<unsigned char> track_data;
-            if (!read_block(candidate, 0x300, track_data))
+            if (!read_block(track, 0x300, track_data))
                 continue;
 
             track_info_t info;
-            info.track = candidate;
+            info.track = track;
             if (o.anim_time + 4 <= track_data.size())
                 std::memcpy(&info.time, track_data.data() + o.anim_time, 4);
             if (o.anim_speed + 4 <= track_data.size())
