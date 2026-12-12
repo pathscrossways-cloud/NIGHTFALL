@@ -285,15 +285,18 @@ bool render_t::update_bounds()
 				detail->render_target_view = nullptr;
 			}
 
-			if (SUCCEEDED(detail->swap_chain->ResizeBuffers(0, static_cast<UINT>(width),
-				static_cast<UINT>(height), DXGI_FORMAT_UNKNOWN, 0)))
+			const HRESULT resized = detail->swap_chain->ResizeBuffers(0,
+				static_cast<UINT>(width), static_cast<UINT>(height), DXGI_FORMAT_UNKNOWN, 0);
+			if (FAILED(resized))
+				std::printf("[overlay] ResizeBuffers failed (0x%08lx)\n", static_cast<unsigned long>(resized));
+
+			// Recreate the render target even when the resize failed so we keep
+			// rendering into whatever buffer the swap chain still exposes.
+			ID3D11Texture2D* back_buffer{ nullptr };
+			if (SUCCEEDED(detail->swap_chain->GetBuffer(0, IID_PPV_ARGS(&back_buffer))) && back_buffer)
 			{
-				ID3D11Texture2D* back_buffer{ nullptr };
-				if (SUCCEEDED(detail->swap_chain->GetBuffer(0, IID_PPV_ARGS(&back_buffer))) && back_buffer)
-				{
-					detail->device->CreateRenderTargetView(back_buffer, nullptr, &detail->render_target_view);
-					back_buffer->Release();
-				}
+				detail->device->CreateRenderTargetView(back_buffer, nullptr, &detail->render_target_view);
+				back_buffer->Release();
 			}
 		}
 
@@ -639,12 +642,19 @@ void render_t::end_render()
 	ImGui::Render();
 
 	float clear_color[4]{ 0, 0, 0, 0 };
-	detail->device_context->OMSetRenderTargets(1, &detail->render_target_view, nullptr);
-	detail->device_context->ClearRenderTargetView(detail->render_target_view, clear_color);
+	if (detail->render_target_view)
+	{
+		detail->device_context->OMSetRenderTargets(1, &detail->render_target_view, nullptr);
+		detail->device_context->ClearRenderTargetView(detail->render_target_view, clear_color);
+		ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+	}
+	else
+	{
+		detail->device_context->OMSetRenderTargets(0, nullptr, nullptr);
+	}
 
-	ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-
-	detail->swap_chain->Present(settings::menu::vsync ? 1 : 0, 0);
+	if (detail->swap_chain)
+		detail->swap_chain->Present(settings::menu::vsync ? 1 : 0, 0);
 }
 
 void render_t::render_menu()

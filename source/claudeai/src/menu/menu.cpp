@@ -989,8 +989,8 @@ void Menu::DrawMenu()
     const float available_w = io.DisplaySize.x > 1.0f ? io.DisplaySize.x : 1120.0f;
     const float available_h = io.DisplaySize.y > 1.0f ? io.DisplaySize.y : 720.0f;
     const ImVec2 menu_size(
-        (std::min)(1120.0f, (std::max)(560.0f, available_w - 20.0f)),
-        (std::min)(720.0f, (std::max)(400.0f, available_h - 20.0f)));
+        (std::max)(420.0f, (std::min)(1120.0f, available_w - 20.0f)),
+        (std::max)(300.0f, (std::min)(720.0f, available_h - 20.0f)));
     ImGui::SetNextWindowSize(menu_size, ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
 
@@ -1091,7 +1091,7 @@ void Menu::DrawMenu()
         }
         ImGui::PopStyleColor(3);
 
-        const float sidebar_width = 248.0f;
+        const float sidebar_width = std::clamp(window_bb.GetWidth() * 0.23f, 188.0f, 248.0f);
         const float body_top = window_bb.Min.y + header_height + 10.0f;
         const float body_height = window_bb.Max.y - body_top - 12.0f;
 
@@ -1900,8 +1900,8 @@ void Menu::DrawMenu()
     if (m_bExplorerWindowOpen)
     {
         ImGui::SetNextWindowSize(ImVec2(
-            (std::min)(800.0f, (std::max)(420.0f, io.DisplaySize.x - 20.0f)),
-            (std::min)(600.0f, (std::max)(300.0f, io.DisplaySize.y - 20.0f))), ImGuiCond_Always);
+            (std::max)(360.0f, (std::min)(800.0f, io.DisplaySize.x - 20.0f)),
+            (std::max)(260.0f, (std::min)(600.0f, io.DisplaySize.y - 20.0f))), ImGuiCond_Always);
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -2024,8 +2024,8 @@ void Menu::DrawMenu()
     {
         settings::playerlist::enabled = true;
         ImGui::SetNextWindowSize(ImVec2(
-            (std::min)(750.0f, (std::max)(400.0f, io.DisplaySize.x - 20.0f)),
-            (std::min)(500.0f, (std::max)(300.0f, io.DisplaySize.y - 20.0f))), ImGuiCond_Always);
+            (std::max)(360.0f, (std::min)(750.0f, io.DisplaySize.x - 20.0f)),
+            (std::max)(260.0f, (std::min)(500.0f, io.DisplaySize.y - 20.0f))), ImGuiCond_Always);
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Once, ImVec2(0.5f, 0.5f));
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
