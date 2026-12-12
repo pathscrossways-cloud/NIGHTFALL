@@ -554,6 +554,118 @@ namespace
 		return bounds;
 	}
 
+	// -----------------------------------------------------------------
+	// stable character boxes
+	// -----------------------------------------------------------------
+	// A normal child walk re-measures every part every frame, so the box grows
+	// and shrinks as arms swing, tools equip, accessories stream in and effects
+	// spawn. Characters keep the same body dimensions for their whole life, so
+	// measure the body parts once, cache the result per model and rebuild the
+	// box from HumanoidRootPart + cached height/width. Only the position moves.
+	struct char_metrics_t
+	{
+		float half_width{ 0.95f };
+		float down{ 2.45f };
+		float up{ 2.35f };
+		bool measured{ false };
+		std::uint64_t refreshed{ 0 };
+	};
+
+	deepwoken::box_t stable_character_box(const rbx::instance_t& model,
+		const math::vector3& anchor, const math::vector3& anchor_size)
+	{
+		static std::unordered_map<std::uint64_t, char_metrics_t> cache;
+		const std::uint64_t now = now_ms();
+
+		char_metrics_t metrics{};
+		const auto found = cache.find(model.address);
+		if (found != cache.end())
+			metrics = found->second;
+
+		if (!metrics.measured || now - metrics.refreshed > 30000)
+		{
+			float top = anchor.y + (std::max)(anchor_size.y, 0.1f) * 0.5f;
+			float bottom = anchor.y - (std::max)(anchor_size.y, 0.1f) * 0.5f;
+			float half_width = 0.f;
+			int parts = 0;
+
+			auto consider = [&](const char* name)
+			{
+				const rbx::instance_t part = model.find_first_child(name);
+				if (!part.address)
+					return;
+				primitive_data_t primitive{};
+				if (!read_primitive(part, primitive))
+					return;
+				if (std::fabs(primitive.position.y) > 1.0e6f)
+					return;
+
+				++parts;
+				top = (std::max)(top, primitive.position.y + primitive.size.y * 0.5f);
+				bottom = (std::min)(bottom, primitive.position.y - primitive.size.y * 0.5f);
+				half_width = (std::max)(half_width,
+					std::fabs(primitive.position.x - anchor.x) + primitive.size.x * 0.5f);
+				half_width = (std::max)(half_width,
+					std::fabs(primitive.position.z - anchor.z) + primitive.size.z * 0.5f);
+			};
+
+			static const char* const k_body_parts[] = {
+				"Head", "UpperTorso", "LowerTorso", "Torso",
+				"LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+				"LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg",
+				"Left Arm", "Right Arm", "Left Leg", "Right Leg"
+			};
+			for (const char* name : k_body_parts)
+				consider(name);
+
+			const float height = top - bottom;
+			if (parts >= 2 && half_width > 0.25f && height > 1.5f && height < 20.f)
+			{
+				// Width is clamped because Deepwoken mobs can be very broad while
+				// still needing a readable box on screen.
+				const float target_width = std::clamp(half_width, 0.5f, 2.2f);
+				const float target_down = std::clamp(anchor.y - bottom, 0.6f, 6.f);
+				const float target_up = std::clamp(top - anchor.y, 1.0f, 6.f);
+
+				if (!metrics.measured)
+				{
+					metrics.half_width = target_width;
+					metrics.down = target_down;
+					metrics.up = target_up;
+					metrics.measured = true;
+				}
+				else
+				{
+					const float alpha = 0.4f;
+					metrics.half_width += (target_width - metrics.half_width) * alpha;
+					metrics.down += (target_down - metrics.down) * alpha;
+					metrics.up += (target_up - metrics.up) * alpha;
+				}
+			}
+			metrics.refreshed = now;
+			cache[model.address] = metrics;
+
+			if (cache.size() > 512)
+			{
+				for (auto it = cache.begin(); it != cache.end();)
+				{
+					if (now - it->second.refreshed > 60000)
+						it = cache.erase(it);
+					else
+						++it;
+				}
+			}
+		}
+
+		deepwoken::box_t box{};
+		box.min = { anchor.x - metrics.half_width, anchor.y - metrics.down,
+			anchor.z - metrics.half_width };
+		box.max = { anchor.x + metrics.half_width, anchor.y + metrics.up,
+			anchor.z + metrics.half_width };
+		box.valid = true;
+		return box;
+	}
+
 	// Joint layout shared with the overlay renderer. R15 names first, R6
 	// fallbacks are resolved by the caller.
 	const char* const k_bone_names[deepwoken::entity_t::k_bone_count] = {
@@ -1304,13 +1416,32 @@ namespace
 	void queue_action(int vk, int delay_ms)
 	{
 		const std::uint64_t due = now_ms() + static_cast<std::uint64_t>((std::max)(0, delay_ms));
+
+		// Collapse only near-identical presses. Two attackers hitting half a
+		// second apart must both get their own parry instead of overwriting
+		// the earlier (and more urgent) one.
 		for (pending_t& pending : g_pending)
 		{
-			if (pending.vk == vk)
+			if (pending.vk != vk)
+				continue;
+			const std::uint64_t delta = pending.due > due
+				? pending.due - due : due - pending.due;
+			if (delta < 70)
 			{
-				pending.due = due;
+				pending.due = (std::min)(pending.due, due);
 				return;
 			}
+		}
+
+		if (g_pending.size() >= 12)
+		{
+			auto oldest = g_pending.begin();
+			for (auto it = g_pending.begin(); it != g_pending.end(); ++it)
+			{
+				if (it->due < oldest->due)
+					oldest = it;
+			}
+			g_pending.erase(oldest);
 		}
 		g_pending.push_back({ vk, due });
 	}
@@ -2300,7 +2431,7 @@ namespace
 					&& std::isfinite(entity.facing.z)
 					&& facing_length > 0.001f && facing_length < 2.0f;
 				if (settings::deepwoken::esp_mobs || settings::deepwoken::esp_skeleton)
-					entity.bounds = compute_bounds(child, 2);
+					entity.bounds = stable_character_box(child, primitive.position, primitive.size);
 				if (settings::deepwoken::esp_skeleton)
 					fill_skeleton(child, entity);
 
