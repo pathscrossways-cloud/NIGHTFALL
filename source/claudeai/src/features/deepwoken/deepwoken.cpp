@@ -93,6 +93,11 @@ namespace
 	// -----------------------------------------------------------------
 	struct anim_block_t
 	{
+		unsigned char bytes[0x1000];
+	};
+
+	struct anim_scan_block_t
+	{
 		unsigned char bytes[0x2000];
 	};
 
@@ -140,7 +145,7 @@ namespace
 	{
 		if (base < 0x10000 || out.size() >= 8)
 			return out;
-		const anim_block_t block = memory->read<anim_block_t>(base);
+		const anim_scan_block_t block = memory->read<anim_scan_block_t>(base);
 		for (std::size_t i = 0; i + 8 <= sizeof(block.bytes) && out.size() < 8; i += 8)
 		{
 			std::uint64_t track = 0;
