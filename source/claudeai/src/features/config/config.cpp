@@ -399,6 +399,12 @@ namespace config
 		write_bool(ss, "auto_attack", settings::deepwoken::auto_attack);
 		write_bool(ss, "m1_hold", settings::deepwoken::m1_hold);
 		write_bool(ss, "cue_reactions", settings::deepwoken::cue_reactions);
+		write_bool(ss, "anim_cues", settings::deepwoken::anim_cues);
+		write_int(ss, "anim_cue_delay_ms", settings::deepwoken::anim_cue_delay_ms);
+		write_float(ss, "anim_cue_range", settings::deepwoken::anim_cue_range);
+		write_float(ss, "anim_cue_facing_dot", settings::deepwoken::anim_cue_facing_dot);
+		write_int(ss, "anim_cue_cooldown_ms", settings::deepwoken::anim_cue_cooldown_ms);
+		write_int(ss, "anim_cue_baseline_ms", settings::deepwoken::anim_cue_baseline_ms);
 		write_bool(ss, "spam_parry", settings::deepwoken::spam_parry);
 		write_int(ss, "parry_delay_ms", settings::deepwoken::parry_delay_ms);
 		write_int(ss, "parry_jitter_ms", settings::deepwoken::parry_jitter_ms);
@@ -619,6 +625,12 @@ namespace config
 		settings::deepwoken::auto_attack = false;
 		settings::deepwoken::m1_hold = false;
 		settings::deepwoken::cue_reactions = true;
+		settings::deepwoken::anim_cues = false;
+		settings::deepwoken::anim_cue_delay_ms = 90;
+		settings::deepwoken::anim_cue_range = 14.0f;
+		settings::deepwoken::anim_cue_facing_dot = 0.35f;
+		settings::deepwoken::anim_cue_cooldown_ms = 450;
+		settings::deepwoken::anim_cue_baseline_ms = 1400;
 		settings::deepwoken::spam_parry = false;
 		settings::deepwoken::parry_delay_ms = 90;
 		settings::deepwoken::parry_jitter_ms = 45;
@@ -944,6 +956,12 @@ namespace config
 			settings::deepwoken::auto_attack = read_bool(dw_combat_section, "auto_attack", settings::deepwoken::auto_attack);
 			settings::deepwoken::m1_hold = read_bool(dw_combat_section, "m1_hold", settings::deepwoken::m1_hold);
 			settings::deepwoken::cue_reactions = read_bool(dw_combat_section, "cue_reactions", settings::deepwoken::cue_reactions);
+			settings::deepwoken::anim_cues = read_bool(dw_combat_section, "anim_cues", settings::deepwoken::anim_cues);
+			settings::deepwoken::anim_cue_delay_ms = read_int(dw_combat_section, "anim_cue_delay_ms", settings::deepwoken::anim_cue_delay_ms);
+			settings::deepwoken::anim_cue_range = read_float(dw_combat_section, "anim_cue_range", settings::deepwoken::anim_cue_range);
+			settings::deepwoken::anim_cue_facing_dot = read_float(dw_combat_section, "anim_cue_facing_dot", settings::deepwoken::anim_cue_facing_dot);
+			settings::deepwoken::anim_cue_cooldown_ms = read_int(dw_combat_section, "anim_cue_cooldown_ms", settings::deepwoken::anim_cue_cooldown_ms);
+			settings::deepwoken::anim_cue_baseline_ms = read_int(dw_combat_section, "anim_cue_baseline_ms", settings::deepwoken::anim_cue_baseline_ms);
 			settings::deepwoken::spam_parry = read_bool(dw_combat_section, "spam_parry", settings::deepwoken::spam_parry);
 			settings::deepwoken::parry_delay_ms = read_int(dw_combat_section, "parry_delay_ms", settings::deepwoken::parry_delay_ms);
 			settings::deepwoken::parry_jitter_ms = read_int(dw_combat_section, "parry_jitter_ms", settings::deepwoken::parry_jitter_ms);

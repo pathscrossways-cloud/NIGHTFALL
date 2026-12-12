@@ -124,11 +124,17 @@ hook, no Lua and no remote call:
 | Auto Uppercut | Jumps and attacks to perform an air uppercut; can trigger on the crouch key. |
 | Auto Air Counter | Right-clicks when a projectile/attack cue appears; midair-only by default. |
 | Roll Cancel | Taps M1 shortly after the dodge key to cut the roll recovery. |
+| Animation Cues | Learns each enemy's idle/walk animation loops from live `AnimationTrack` data, then parries/dodges when a *new* non-locomotion clip starts while that enemy is close and facing you. No hardcoded animation IDs. |
 
 Each has its own range, delay and cooldown sliders. Because NIGHTFALL is
 external, intent-based Mira behaviour (server-side attack reads, feint cue
 prediction) is approximated with proximity, facing and cue detection rather than
 copied verbatim.
+
+`Animation Cues` uses `Animator.ActiveAnimations`, which the offset daemon
+recovers structurally from the live client (see `ANIMATION_OFFSETS.md`). Enable
+it alone first to write `ANIMCUE` lines to `deepwoken-anim.log` and verify the
+detections, then turn on Auto Parry / Auto Dodge to let it act.
 
 ## Notes
 

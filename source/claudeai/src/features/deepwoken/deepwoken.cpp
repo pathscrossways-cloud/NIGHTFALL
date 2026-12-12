@@ -29,6 +29,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -100,6 +101,19 @@ namespace
 	{
 		unsigned char bytes[0x2000];
 	};
+
+	std::FILE* anim_log_file()
+	{
+		static std::FILE* file = nullptr;
+		static bool tried = false;
+		if (!tried)
+		{
+			tried = true;
+			if (fopen_s(&file, "deepwoken-anim.log", "a") != 0)
+				file = nullptr;
+		}
+		return file;
+	}
 
 	std::string asset_id_from_block(const anim_block_t& block)
 	{
@@ -243,15 +257,9 @@ namespace
 		if (close.size() > 4)
 			close.resize(4);
 
-		static std::FILE* file = nullptr;
-		if (!file)
-		{
-			if (fopen_s(&file, "deepwoken-anim.log", "a") != 0)
-				file = nullptr;
-		}
+		std::FILE* file = anim_log_file();
 		if (!file)
 			return;
-
 		static std::unordered_map<std::uint64_t, std::string> last_sig;
 		for (const deepwoken::entity_t* e : close)
 		{
@@ -1450,6 +1458,165 @@ namespace
 			queue_action(dodge_key(), settings::deepwoken::dodge_delay_ms + jitter);
 	}
 
+	// -----------------------------------------------------------------
+	// animation-based cue detection (structural, self-calibrating)
+	// -----------------------------------------------------------------
+	struct cue_track_t
+	{
+		std::uint64_t first_seen{ 0 };
+		std::uint64_t last_seen{ 0 };
+	};
+
+	struct cue_state_t
+	{
+		std::uint64_t first_obs{ 0 };
+		std::uint64_t last_touch{ 0 };
+		std::uint64_t last_cue{ 0 };
+		std::unordered_map<std::uint64_t, cue_track_t> tracks;
+		std::unordered_map<std::string, std::uint64_t> baseline;
+	};
+
+	bool enemy_faces_local(const deepwoken::entity_t& e,
+		const math::vector3& local, float min_dot)
+	{
+		if (!e.facing_valid)
+			return true;
+		const float tx = local.x - e.position.x;
+		const float tz = local.z - e.position.z;
+		const float tlen = std::sqrt(tx * tx + tz * tz);
+		const float flen = std::sqrt(e.facing.x * e.facing.x + e.facing.z * e.facing.z);
+		if (tlen < 0.001f || flen < 0.001f)
+			return true;
+		const float dot = (tx * e.facing.x + tz * e.facing.z) / (tlen * flen);
+		return dot >= min_dot;
+	}
+
+	// Reacts to *new* animation tracks on nearby enemies. It learns which clips
+	// each enemy keeps looping (idle/walk/run) and treats any newly spawned
+	// non-locomotion track as an action cue. Works without hardcoded asset ids,
+	// so it survives animation updates.
+	void animation_cue_tick(const deepwoken::snapshot_t& s)
+	{
+		if (!settings::deepwoken::anim_cues)
+			return;
+		if (!s.local_valid || !input_allowed())
+			return;
+
+		static std::unordered_map<std::uint64_t, cue_state_t> states;
+		const std::uint64_t now = now_ms();
+		const std::uint64_t baseline_ms = static_cast<std::uint64_t>(
+			std::clamp(settings::deepwoken::anim_cue_baseline_ms, 300, 6000));
+		const std::uint64_t cooldown_ms = static_cast<std::uint64_t>(
+			std::clamp(settings::deepwoken::anim_cue_cooldown_ms, 100, 3000));
+		const float max_range = std::clamp(settings::deepwoken::anim_cue_range, 3.f, 60.f);
+
+		for (const deepwoken::entity_t& e : s.mobs)
+		{
+			if (!e.has_humanoid || e.distance < 0.6f || e.distance > max_range)
+				continue;
+			if (!enemy_faces_local(e, s.local_position, settings::deepwoken::anim_cue_facing_dot))
+				continue;
+
+			const std::vector<active_anim_t> anims = read_active_animations(e.instance);
+			cue_state_t& st = states[e.instance.address];
+			if (!st.first_obs)
+				st.first_obs = now;
+			st.last_touch = now;
+
+			std::unordered_set<std::uint64_t> present;
+			for (const active_anim_t& a : anims)
+			{
+				if (a.id.empty() || a.track == 0)
+					continue;
+				present.insert(a.track);
+
+				auto it = st.tracks.find(a.track);
+				if (it == st.tracks.end())
+					it = st.tracks.emplace(a.track, cue_track_t{ now, now }).first;
+				else
+					it->second.last_seen = now;
+
+				// A track that keeps playing is locomotion/idle, not an action.
+				if (now - it->second.first_seen >= baseline_ms)
+					st.baseline[a.id] = now;
+			}
+
+			bool cue = false;
+			std::string cue_ids;
+			if (now - st.first_obs >= 700)
+			{
+				for (const active_anim_t& a : anims)
+				{
+					if (a.id.empty() || a.time > 0.75f)
+						continue;
+					const auto it = st.tracks.find(a.track);
+					if (it == st.tracks.end() || it->second.first_seen != now)
+						continue;
+					if (st.baseline.find(a.id) != st.baseline.end())
+						continue;
+					cue = true;
+					cue_ids += " ";
+					cue_ids += a.id;
+				}
+			}
+
+			for (auto it = st.tracks.begin(); it != st.tracks.end();)
+			{
+				if (!present.count(it->first) && now - it->second.last_seen > 3000)
+					it = st.tracks.erase(it);
+				else
+					++it;
+			}
+
+			if (!cue || now - st.last_cue < cooldown_ms)
+				continue;
+			st.last_cue = now;
+
+			if (std::FILE* file = anim_log_file())
+			{
+				std::fprintf(file, "%llu ANIMCUE %-22s d=%.1f hp=%.0f%s\n",
+					static_cast<unsigned long long>(now), e.name.c_str(), e.distance,
+					e.health, cue_ids.c_str());
+				std::fflush(file);
+			}
+
+			if (settings::deepwoken::legit_mode)
+			{
+				const int miss = std::clamp(settings::deepwoken::reaction_miss_percent, 0, 40);
+				if (miss > 0 && random_int(0, 99) < miss)
+					continue;
+			}
+
+			if (!settings::deepwoken::auto_parry && !settings::deepwoken::auto_dodge)
+				continue;
+
+			bool parry_blocked = false;
+			if (settings::deepwoken::break_guard)
+			{
+				float ratio = 0.f;
+				if (break_meter_ratio(ratio)
+					&& ratio * 100.f >= static_cast<float>(settings::deepwoken::break_guard_percent))
+					parry_blocked = true;
+			}
+
+			const int jitter = settings::deepwoken::legit_mode
+				? random_int(0, (std::max)(1, settings::deepwoken::parry_jitter_ms)) : 0;
+
+			if (settings::deepwoken::auto_parry && !parry_blocked)
+				queue_action('F', settings::deepwoken::anim_cue_delay_ms + jitter);
+			if (settings::deepwoken::auto_dodge && random_int(0, 3) == 0)
+				queue_action(dodge_key(), settings::deepwoken::dodge_delay_ms + jitter);
+		}
+
+		for (auto it = states.begin(); it != states.end();)
+		{
+			if (now - it->second.last_touch > 10000)
+				it = states.erase(it);
+			else
+				++it;
+		}
+	}
+
 	void process_live_cues(const deepwoken::snapshot_t& s, const std::vector<rbx::instance_t>& live_children)
 	{
 		std::unordered_map<std::uint64_t, std::uint64_t> next_seen;
@@ -2456,6 +2623,7 @@ namespace deepwoken
 						g_snapshot = working;
 					}
 
+					animation_cue_tick(working);
 					automation_tick(working);
 					aim_tick(working);
 					defense_tick(working);
@@ -2560,6 +2728,18 @@ namespace deepwoken
 				ImGui::TextDisabled("(?)");
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("Watches new Workspace.Live effect objects (SpikeStabEff, HitTendril, slashes, casts) and reacts after a timing delay.");
+
+				ImAdd::CheckBox("Animation Cues", &settings::deepwoken::anim_cues);
+				ImGui::SameLine();
+				ImGui::TextDisabled("(?)");
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("React to new animation tracks on nearby enemies. Learns each enemy's idle/walk loops and treats a new non-locomotion clip as an attack. Needs Auto Parry and/or Auto Dodge; uses Animator.ActiveAnimations.");
+				if (settings::deepwoken::anim_cues)
+				{
+					ImAdd::SliderInt("Anim Cue Delay", &settings::deepwoken::anim_cue_delay_ms, 0, 600, "%d ms");
+					ImAdd::SliderFloat("Anim Cue Range", &settings::deepwoken::anim_cue_range, 3.f, 40.f, "%.0f");
+					ImAdd::SliderInt("Anim Cue Cooldown", &settings::deepwoken::anim_cue_cooldown_ms, 100, 1500, "%d ms");
+				}
 
 				ImAdd::CheckBox("Animation Telemetry", &settings::deepwoken::anim_debug);
 				ImGui::SameLine();
