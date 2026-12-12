@@ -358,24 +358,6 @@ namespace
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(value_color), "%s", value);
     }
 
-    void feature_meter(const char* label, int enabled, int total)
-    {
-        ImGui::Text("%s", label);
-        ImGui::SameLine(ImGui::GetContentRegionAvail().x - 48.0f + ImGui::GetStyle().ChildPadding.x);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(enabled > 0 ? k_accent : k_text_muted), "%d/%d", enabled, total);
-
-        const ImVec2 pos = ImGui::GetCursorScreenPos();
-        const float width = ImGui::GetContentRegionAvail().x;
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        draw->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + 4.0f), IM_COL32(255, 255, 255, 18), 2.0f);
-        if (total > 0 && enabled > 0)
-        {
-            const float fraction = std::clamp(static_cast<float>(enabled) / static_cast<float>(total), 0.0f, 1.0f);
-            draw->AddRectFilled(pos, ImVec2(pos.x + width * fraction, pos.y + 4.0f), k_accent, 2.0f);
-        }
-        ImGui::Dummy(ImVec2(0.0f, 11.0f));
-    }
-
     void draw_page_header(const char* title, const char* subtitle, const char* badge_text, ImU32 badge_color)
     {
         ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -439,16 +421,6 @@ namespace
         }
         end_card();
 
-        if (begin_card("##actions_card", "QUICK ACTIONS", "Common toggles without leaving the dashboard", ImVec2(column_width, card_height)))
-        {
-            ImAdd::CheckBox("Auto Parry", &settings::deepwoken::auto_parry);
-            ImAdd::CheckBox("Auto Dodge", &settings::deepwoken::auto_dodge);
-            ImAdd::CheckBox("Auto Attack", &settings::deepwoken::auto_attack);
-            ImAdd::CheckBox("Auto Farm", &settings::deepwoken::auto_farm);
-            ImAdd::CheckBox("Anti-AFK", &settings::exploits::antiafk::enabled);
-            ImAdd::CheckBox("Streamproof", &settings::menu::streamproof);
-        }
-        end_card();
         ImGui::EndGroup();
 
         ImGui::SameLine();
@@ -471,37 +443,6 @@ namespace
         }
         end_card();
 
-        if (begin_card("##matrix_card", "FEATURE MATRIX", "Enabled surface area at a glance", ImVec2(column_width, card_height)))
-        {
-            const int visual_count =
-                (settings::visuals::enable_enemies ? 1 : 0) +
-                (settings::visuals::enable_client ? 1 : 0) +
-                (settings::visuals::box ? 1 : 0) +
-                (settings::visuals::radar_enabled ? 1 : 0);
-
-            const int movement_count =
-                (settings::movement::noclip::enabled ? 1 : 0) +
-                (settings::movement::no_fall::enabled ? 1 : 0) +
-                (settings::movement::infinite_jump::enabled ? 1 : 0) +
-                (settings::movement::speedhack::enabled ? 1 : 0);
-
-            const int combat_count =
-                (settings::deepwoken::auto_parry ? 1 : 0) +
-                (settings::deepwoken::auto_dodge ? 1 : 0) +
-                (settings::deepwoken::auto_attack ? 1 : 0) +
-                (settings::deepwoken::auto_farm ? 1 : 0);
-
-            feature_meter("Visuals", visual_count, 4);
-            feature_meter("Movement", movement_count, 4);
-            feature_meter("Deepwoken automation", combat_count, 4);
-
-            ImGui::Spacing();
-            if (settings::deepwoken::safe_mode)
-                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(k_success), "Safe posture active");
-            else
-                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(k_warning), "Safe posture disabled");
-        }
-        end_card();
         ImGui::EndGroup();
     }
 
@@ -1104,40 +1045,42 @@ void Menu::DrawMenu()
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 14.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 12.0f));
-        ImGui::BeginChild("##sidebar", ImVec2(sidebar_width, body_height), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+        ImGui::BeginChild("##sidebar", ImVec2(sidebar_width, body_height), ImGuiChildFlags_Borders);
         {
+            const float item_width = ImGui::GetContentRegionAvail().x;
             sidebar_section("WORKSPACE");
-            if (sidebar_item("##nav_dashboard", "Dashboard", nav_icon::dashboard, sidebar_page == 0, sidebar_width - 24.0f))
+            if (sidebar_item("##nav_dashboard", "Dashboard", nav_icon::dashboard, sidebar_page == 0, item_width))
                 sidebar_page = 0;
 
             if (game::is_deepwoken)
             {
                 sidebar_section("DEEPWOKEN");
-                if (sidebar_item("##nav_deepwoken", "Combat Suite", nav_icon::moon, sidebar_page == 1, sidebar_width - 24.0f))
+                if (sidebar_item("##nav_deepwoken", "Combat Suite", nav_icon::moon, sidebar_page == 1, item_width))
                     sidebar_page = 1;
             }
 
             sidebar_section("OVERLAY");
-            if (sidebar_item("##nav_visuals", "Visuals", nav_icon::eye, sidebar_page == 2, sidebar_width - 24.0f))
+            if (sidebar_item("##nav_visuals", "Visuals", nav_icon::eye, sidebar_page == 2, item_width))
                 sidebar_page = 2;
-            if (sidebar_item("##nav_movement", "Movement", nav_icon::movement, sidebar_page == 3, sidebar_width - 24.0f))
+            if (sidebar_item("##nav_movement", "Movement", nav_icon::movement, sidebar_page == 3, item_width))
                 sidebar_page = 3;
             if (game::is_lumber_tycoon_2)
             {
-                if (sidebar_item("##nav_lt2", "Lumber Tycoon 2", nav_icon::folder, sidebar_page == 5, sidebar_width - 24.0f))
+                if (sidebar_item("##nav_lt2", "Lumber Tycoon 2", nav_icon::folder, sidebar_page == 5, item_width))
                     sidebar_page = 5;
             }
 
             sidebar_section("SYSTEM");
-            if (sidebar_item("##nav_settings", "Settings", nav_icon::sliders, sidebar_page == 4, sidebar_width - 24.0f))
+            if (sidebar_item("##nav_settings", "Settings", nav_icon::sliders, sidebar_page == 4, item_width))
                 sidebar_page = 4;
-            if (sidebar_item("##nav_explorer", "Explorer", nav_icon::folder, m_bExplorerWindowOpen, sidebar_width - 24.0f))
+            if (sidebar_item("##nav_explorer", "Explorer", nav_icon::folder, m_bExplorerWindowOpen, item_width))
                 m_bExplorerWindowOpen = !m_bExplorerWindowOpen;
-            if (sidebar_item("##nav_players", "Players", nav_icon::users, m_bPlayerListOpen, sidebar_width - 24.0f))
+            if (sidebar_item("##nav_players", "Players", nav_icon::users, m_bPlayerListOpen, item_width))
                 m_bPlayerListOpen = !m_bPlayerListOpen;
 
-            const float footer_height = 108.0f;
-            ImGui::SetCursorPosY(ImGui::GetWindowHeight() - footer_height - 10.0f);
+            const float footer_height = 58.0f;
+            const float footer_bottom_aligned_y = ImGui::GetWindowHeight() - footer_height - 12.0f;
+            ImGui::SetCursorPosY((std::max)(ImGui::GetCursorPosY() + 8.0f, footer_bottom_aligned_y));
             const ImVec2 footer_pos = ImGui::GetCursorScreenPos();
             const ImVec2 footer_size(ImGui::GetContentRegionAvail().x, footer_height);
             ImDrawList* sidebar_draw = ImGui::GetWindowDrawList();
@@ -1161,25 +1104,13 @@ void Menu::DrawMenu()
                 ImGui::GetFontSize() * 0.78f,
                 ImVec2(footer_pos.x + 26.0f, footer_pos.y + 11.0f),
                 k_text,
-                settings::deepwoken::safe_mode ? "SERVER-SAFE" : "SAFE MODE OFF");
-            sidebar_draw->AddText(
-                ImGui::GetFont(),
-                ImGui::GetFontSize() * 0.68f,
-                ImVec2(footer_pos.x + 14.0f, footer_pos.y + 35.0f),
-                k_text_muted,
-                "Input-only default");
-            sidebar_draw->AddText(
-                ImGui::GetFont(),
-                ImGui::GetFontSize() * 0.68f,
-                ImVec2(footer_pos.x + 14.0f, footer_pos.y + 51.0f),
-                k_text_muted,
-                "Read-only memory path");
+                settings::deepwoken::safe_mode ? "SAFE MODE ON" : "SAFE MODE OFF");
             char footer_fps[48];
             snprintf(footer_fps, sizeof(footer_fps), "%.0f FPS // %s", io.Framerate, PROJECT_VERSION);
             sidebar_draw->AddText(
                 ImGui::GetFont(),
                 ImGui::GetFontSize() * 0.68f,
-                ImVec2(footer_pos.x + 14.0f, footer_pos.y + 71.0f),
+                ImVec2(footer_pos.x + 14.0f, footer_pos.y + 34.0f),
                 settings::menu::streamproof ? k_accent : k_text_muted,
                 footer_fps);
             ImGui::Dummy(footer_size);
@@ -1210,12 +1141,12 @@ void Menu::DrawMenu()
             if (logical_tab == 0)
             {
                 page_title = "Dashboard";
-                page_subtitle = "Live session overview and safety posture";
+                page_subtitle = "Session status and controls";
             }
             else if (logical_tab == 6)
             {
                 page_title = "Combat Suite";
-                page_subtitle = "Deepwoken automation, parry timing and stealth posture";
+                page_subtitle = "Deepwoken controls";
             }
             else if (logical_tab == 3)
             {
@@ -1619,14 +1550,14 @@ void Menu::DrawMenu()
 
                         ImAdd::CheckBox("Watermark", &settings::menu::watermark);
 
-                        if (settings::menu::watermark)
+                        if (settings::menu::watermark && ImGui::CollapsingHeader("Watermark Options"))
                         {
                             ImGui::Text("Elements:");
                             ImAdd::CheckBox("Cheat Name", &settings::watermark::show_cheat_name);
                             ImAdd::CheckBox("Display Name", &settings::watermark::show_display_name);
                             ImAdd::CheckBox("Username", &settings::watermark::show_username);
                             ImAdd::CheckBox("FPS", &settings::watermark::show_fps);
-                                ImAdd::CheckBox("Server IP", &settings::watermark::show_server_ip);
+                            ImAdd::CheckBox("Server IP", &settings::watermark::show_server_ip);
 
                             ImGui::Spacing();
                             ImGui::Text("Separator:");
@@ -1670,53 +1601,58 @@ void Menu::DrawMenu()
                         ImGui::Spacing();
                         ImGui::Separator();
                         ImGui::Spacing();
-                        ImGui::Text("Startup Splash");
-                        if (ImAdd::CheckBox("Enable Splash Playlist", &external_config::splash_enabled))
+                        if (ImGui::CollapsingHeader("Startup Splash"))
                         {
-                            external_config::save();
-                        }
-                        ImGui::TextDisabled("Folder: %s", external_config::splash_folder.c_str());
-                        ImGui::TextDisabled("PNG, JPG, BMP, GIF, MP4, WMV, AVI, MOV");
-                        if (ImAdd::ButtonAccent("Open Splash Folder", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-                        {
-                            splash::open_folder();
-                        }
-                        if (ImAdd::ButtonAccent("Replay Splash", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
-                        {
-                            splash::replay();
+                            if (ImAdd::CheckBox("Enable Splash Playlist", &external_config::splash_enabled))
+                            {
+                                external_config::save();
+                            }
+                            ImGui::TextDisabled("Folder: %s", external_config::splash_folder.c_str());
+                            ImGui::TextDisabled("PNG, JPG, BMP, GIF, MP4, WMV, AVI, MOV");
+                            if (ImAdd::ButtonAccent("Open Splash Folder", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
+                            {
+                                splash::open_folder();
+                            }
+                            if (ImAdd::ButtonAccent("Replay Splash", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
+                            {
+                                splash::replay();
+                            }
                         }
                         ImGui::Spacing();
                         ImGui::Separator();
                         ImGui::Spacing();
-                        ImAdd::CheckBox("Cilent uncap fps", &settings::cilent::fpscaps::enabled);
+                        ImAdd::CheckBox("Uncap Client FPS", &settings::cilent::fpscaps::enabled);
                         ImGui::Spacing();
                         ImGui::Separator();
                         ImGui::Spacing();
-                        ImAdd::CheckBox("Show Custom Entities", &settings::custom_entities::show_custom_entities);
-                        ImAdd::CheckBox("Auto Refresh", &settings::custom_entities::auto_refresh);
-                        if (settings::custom_entities::auto_refresh)
+                        if (ImGui::CollapsingHeader("Custom Entities"))
                         {
-                            ImAdd::SliderFloat("Refresh Rate", &settings::custom_entities::refresh_rate, 0.001f, 1.0f, "%.3f");
-                        }
-                        static char path_input[256];
-                        strncpy_s(path_input, settings::custom_entities::current_input.c_str(), sizeof(path_input));
-                        if (ImGui::InputText("Path", path_input, sizeof(path_input)))
-                        {
-                            settings::custom_entities::current_input = path_input;
-                        }
-                        if (ImGui::Button("Set"))
-                        {
-                            custom_entities::set_container(settings::custom_entities::current_input);
-                        }
-                        ImGui::Text("Entities:");
-                        std::vector<settings::custom_entities::custom_container_t> containers_snapshot;
-                        {
-                            std::lock_guard<std::mutex> lock(custom_entities::containers_mtx);
-                            containers_snapshot = settings::custom_entities::containers;
-                        }
-                        for (const auto& container : containers_snapshot)
-                        {
-                            ImGui::Text(container.path.c_str());
+                            ImAdd::CheckBox("Show Custom Entities", &settings::custom_entities::show_custom_entities);
+                            ImAdd::CheckBox("Auto Refresh", &settings::custom_entities::auto_refresh);
+                            if (settings::custom_entities::auto_refresh)
+                            {
+                                ImAdd::SliderFloat("Refresh Rate", &settings::custom_entities::refresh_rate, 0.001f, 1.0f, "%.3f");
+                            }
+                            static char path_input[256];
+                            strncpy_s(path_input, settings::custom_entities::current_input.c_str(), sizeof(path_input));
+                            if (ImGui::InputText("Path", path_input, sizeof(path_input)))
+                            {
+                                settings::custom_entities::current_input = path_input;
+                            }
+                            if (ImGui::Button("Set"))
+                            {
+                                custom_entities::set_container(settings::custom_entities::current_input);
+                            }
+                            ImGui::Text("Entities:");
+                            std::vector<settings::custom_entities::custom_container_t> containers_snapshot;
+                            {
+                                std::lock_guard<std::mutex> lock(custom_entities::containers_mtx);
+                                containers_snapshot = settings::custom_entities::containers;
+                            }
+                            for (const auto& container : containers_snapshot)
+                            {
+                                ImGui::TextUnformatted(container.path.c_str());
+                            }
                         }
 
                         ImGui::Spacing();
@@ -1749,7 +1685,7 @@ void Menu::DrawMenu()
                         }
 
                         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-                        bool input_active = ImGui::InputText("## Config Name", config_name, sizeof(config_name));
+                        const bool input_active = ImGui::InputTextWithHint("## Config Name", "Config name", config_name, sizeof(config_name));
 
                         if (input_active && ImGui::IsItemActive() && selected_config >= 0)
                         {
@@ -1776,7 +1712,10 @@ void Menu::DrawMenu()
                         ImGui::Separator();
                         ImGui::Spacing();
 
-                        if (ImGui::BeginChild("## Config List", ImVec2(0, ImGui::GetContentRegionAvail().y - ImGui::GetFontSize() - style.ItemSpacing.y * 2 - 60), true))
+                        const float config_actions_height = 4.0f * ImGui::GetFrameHeightWithSpacing() + 4.0f * style.ItemSpacing.y;
+                        const float config_list_height = (std::max)(ImGui::GetTextLineHeightWithSpacing() * 3.0f,
+                            ImGui::GetContentRegionAvail().y - config_actions_height);
+                        if (ImGui::BeginChild("## Config List", ImVec2(0.0f, config_list_height), ImGuiChildFlags_Borders))
                         {
                             if (config_list.empty())
                             {

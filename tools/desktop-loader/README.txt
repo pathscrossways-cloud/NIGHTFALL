@@ -5,15 +5,12 @@ Double-click Loader.bat.
 
 What it does, in order:
   1. Requests administrator rights (the app manifest requires it).
-  2. Adds Microsoft Defender exclusions for the repo, this folder and the build
-     temp folder. Without that, Defender deletes the freshly built exe as
-     Trojan:Win32/Sabsik.EN.B!ml (a false positive on the self-updating binary).
-  3. Stops any running NIGHTFALL.
-  4. Builds Release x64 with MSBuild into this folder's "app" directory.
-  5. Copies the binary into the repo, so it sits next to configs, splash assets
+  2. Stops any running NIGHTFALL.
+  3. Builds Release x64 with MSBuild into this folder's "app" directory.
+  4. Copies the binary into the repo, so it sits next to configs, splash assets
      and the offsets.json that the offsets daemon updates.
-  6. Starts the offsets daemon if it is not already running.
-  7. Launches NIGHTFALL.
+  5. Starts the offsets daemon if it is not already running.
+  6. Launches NIGHTFALL.
 
 Files:
   Loader.bat   - double-click this

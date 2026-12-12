@@ -60,37 +60,14 @@ Write-Host "Repo: $repoRoot"
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
 
 # ---------------------------------------------------------------------------
-# 1. Defender exclusions. Microsoft Defender flags the self-updating binary as
-#    Trojan:Win32/Sabsik.EN.B!ml and deletes it right after the build, so the
-#    folder has to be excluded before MSBuild writes anything.
-# ---------------------------------------------------------------------------
-Write-Step "Adding Defender exclusions"
-$excluded = $false
-try
-{
-    Add-MpPreference -ExclusionPath $repoRoot -ErrorAction Stop
-    Add-MpPreference -ExclusionPath (Join-Path $repoRoot 'source\build') -ErrorAction SilentlyContinue
-    Add-MpPreference -ExclusionPath $folder -ErrorAction SilentlyContinue
-    Add-MpPreference -ExclusionPath $env:TEMP -ErrorAction SilentlyContinue
-    Add-MpPreference -ExclusionProcess 'NIGHTFALL.exe' -ErrorAction SilentlyContinue
-    Add-MpPreference -ExclusionProcess 'nf-offsetdumper.exe' -ErrorAction SilentlyContinue
-    $excluded = $true
-    Write-Host "Exclusions added." -ForegroundColor Green
-}
-catch
-{
-    Write-Host "Could not add exclusions (not elevated or tamper protection): $($_.Exception.Message)" -ForegroundColor Yellow
-}
-
-# ---------------------------------------------------------------------------
-# 2. Stop a running copy so the build can replace the binary.
+# 1. Stop a running copy so the build can replace the binary.
 # ---------------------------------------------------------------------------
 Write-Step "Stopping running NIGHTFALL"
 Get-Process NIGHTFALL -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
 
 # ---------------------------------------------------------------------------
-# 3. Build.
+# 2. Build.
 # ---------------------------------------------------------------------------
 $built = $false
 if ((Test-Path $msbuild) -and (Test-Path $solution))
@@ -114,7 +91,7 @@ else
 }
 
 # ---------------------------------------------------------------------------
-# 4. Fallbacks if the build was blocked.
+# 3. Fallbacks if the build was blocked.
 # ---------------------------------------------------------------------------
 if (-not (Test-Path $exePath))
 {
@@ -132,7 +109,7 @@ if (-not (Test-Path $exePath))
 if (-not (Test-Path $exePath))
 {
     Write-Host ""
-    Write-Host "No executable available. If Defender removed it, allow the folder and try again." -ForegroundColor Red
+    Write-Host "No executable available. See loader.log for build details." -ForegroundColor Red
     Read-Host "Press Enter to close"
     exit 1
 }
@@ -153,7 +130,7 @@ catch
 }
 
 # ---------------------------------------------------------------------------
-# 5. Offsets daemon: ESP/combat need fresh offsets, so keep it running.
+# 4. Offsets daemon: ESP/combat need fresh offsets, so keep it running.
 # ---------------------------------------------------------------------------
 $daemon = Join-Path $repoRoot 'tools\offsets-daemon.ps1'
 if (Test-Path $daemon)
@@ -181,7 +158,7 @@ if (Test-Path $daemon)
 }
 
 # ---------------------------------------------------------------------------
-# 6. Launch.
+# 5. Launch.
 # ---------------------------------------------------------------------------
 # The app chdirs to its own folder, so the running copy has to sit next to the
 # configs, splash assets and the offsets.json that the daemon keeps updating.
@@ -210,12 +187,8 @@ if ($proc)
 }
 else
 {
-    Write-Host "The process exited immediately - Defender may still be blocking it." -ForegroundColor Red
+    Write-Host "The process exited immediately." -ForegroundColor Red
     Write-Log "launch failed: no NIGHTFALL process"
-    if (-not $excluded)
-    {
-        Write-Host "Run this loader as administrator so it can whitelist the folder." -ForegroundColor Yellow
-    }
     Read-Host "Press Enter to close"
 }
 Write-Log "--- loader done ---"
