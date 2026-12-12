@@ -4,15 +4,21 @@ $ErrorActionPreference = 'Stop'
 # Path-relative repo root: this script lives in <repo>\tools\desktop-loader, so
 # it works unchanged from any clone of the repo (canonical tree, workbench
 # clone, ...). No machine-specific paths are hardcoded.
+#
+# SINGLE-EXE RULE: there is exactly one launchable NIGHTFALL.exe for this
+# project - the repo-root copy. No Desktop/app copy, no source\build copy is
+# ever launched or kept in sync. Downloads write straight to the repo root;
+# the build fallback stages into a temp folder, copies the exe to the repo
+# root, and deletes the staged copy. A stale source\build\NIGHTFALL.exe
+# (dev-build artifact) is removed before launch so it can never be run by
+# accident.
 $repoRoot   = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$desktop    = [Environment]::GetFolderPath('Desktop')
-$folder     = Join-Path $desktop 'NIGHTFALL'
-$appDir     = Join-Path $folder 'app'
-$appExe     = Join-Path $appDir 'NIGHTFALL.exe'
 $repoExe    = Join-Path $repoRoot 'NIGHTFALL.exe'
+$stageDir   = Join-Path $env:TEMP 'nightfall-loader-build'
+$stageExe   = Join-Path $stageDir 'NIGHTFALL.exe'
 $buildExe   = Join-Path $repoRoot 'source\build\NIGHTFALL.exe'
 $solution   = Join-Path $repoRoot 'source\claudeai.sln'
-$logFile    = Join-Path $folder 'loader.log'
+$logFile    = Join-Path $env:TEMP 'nightfall-loader.log'
 
 function Write-Log([string]$text)
 {
@@ -81,8 +87,6 @@ if (-not $isAdmin)
 Write-Host "NIGHTFALL loader" -ForegroundColor Magenta
 Write-Host "Repo: $repoRoot"
 
-New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-
 # ---------------------------------------------------------------------------
 # 1. Stop a running copy so its binary can be replaced / relaunched cleanly.
 # ---------------------------------------------------------------------------
@@ -130,37 +134,35 @@ else
 }
 
 # ---------------------------------------------------------------------------
-# 3. Exe acquisition, never downgrading a newer local build:
-#    a) any existing local exe (repo root, this loader's app folder, or
-#       source\build) wins - its built-in SelfUpdate will fetch a newer
-#       GitHub Release build on launch if one exists;
-#    b) only with no local exe at all, download the latest Release asset;
-#    c) only if that fails, build Release x64 from the (pulled) source.
+# 3. Exe acquisition - exactly one launchable copy: the repo-root exe.
+#    a) an existing repo-root exe wins - its built-in SelfUpdate will fetch
+#       a newer GitHub Release build on launch if one exists;
+#    b) only with no repo-root exe, download the latest Release asset
+#       directly to the repo root;
+#    c) only if that fails, build Release x64 from the (pulled) source into
+#       a temp staging dir, copy the exe to the repo root, delete the
+#       staged copy. No second launchable copy is ever kept.
 # ---------------------------------------------------------------------------
 $exePath = $null
-foreach ($candidate in @($repoExe, $appExe, $buildExe))
-{
-    if (Test-Path $candidate) { $exePath = $candidate; break }
-}
+if (Test-Path $repoExe) { $exePath = $repoExe }
 $downloadedLatest = $false
 
 if ($exePath)
 {
-    Write-Step "Using local exe (no download - SelfUpdate checks GitHub on launch)"
+    Write-Step "Using repo-root exe (no download - SelfUpdate checks GitHub on launch)"
     Write-Log "local exe: $exePath"
 }
 else
 {
-    Write-Step "No local exe - downloading latest GitHub Release"
-    New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+    Write-Step "No repo-root exe - downloading latest GitHub Release to repo root"
     $gh = Get-Command gh -ErrorAction SilentlyContinue
     if ($gh)
     {
         try
         {
             Push-Location $repoRoot
-            & gh release download --pattern 'NIGHTFALL.exe' --dir $appDir --clobber 2>&1 | ForEach-Object { Write-Log "gh: $_" }
-            $downloadedLatest = ($LASTEXITCODE -eq 0) -and (Test-Path $appExe)
+            & gh release download --pattern 'NIGHTFALL.exe' --dir $repoRoot --clobber 2>&1 | ForEach-Object { Write-Log "gh: $_" }
+            $downloadedLatest = ($LASTEXITCODE -eq 0) -and (Test-Path $repoExe)
         }
         catch { Write-Log "gh download failed: $($_.Exception.Message)" }
         finally { Pop-Location }
@@ -179,26 +181,33 @@ else
             {
                 $url = "https://github.com/$slug/releases/latest/download/NIGHTFALL.exe"
                 Write-Log "downloading $url"
-                Invoke-WebRequest -Uri $url -OutFile $appExe -UseBasicParsing
-                $downloadedLatest = Test-Path $appExe
+                Invoke-WebRequest -Uri $url -OutFile $repoExe -UseBasicParsing
+                $downloadedLatest = Test-Path $repoExe
             }
             else { Write-Log "could not derive GitHub slug from origin remote" }
         }
         catch { Write-Log "release download failed: $($_.Exception.Message)" }
     }
-    if ($downloadedLatest) { $exePath = $appExe; Write-Log "downloaded latest release exe: $exePath" }
+    if ($downloadedLatest) { $exePath = $repoExe; Write-Log "downloaded latest release exe: $exePath" }
 }
 
 if (-not $exePath)
 {
-    # Last resort: build from source.
+    # Last resort: build from source into a temp staging dir, copy the exe
+    # to the repo root, delete the staged copy (single-exe rule).
     $msbuild = Find-MSBuild
     if ($msbuild -and (Test-Path $solution))
     {
         Write-Step "Building Release x64 ($msbuild)"
-        & $msbuild $solution /p:Configuration=Release /p:Platform=x64 ('/p:OutDir=' + $appDir + '\') /m /v:m
+        New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+        & $msbuild $solution /p:Configuration=Release /p:Platform=x64 ('/p:OutDir=' + $stageDir + '\') /m /v:m
         Write-Log "msbuild exit code: $LASTEXITCODE"
-        if ($LASTEXITCODE -eq 0 -and (Test-Path $appExe)) { $exePath = $appExe }
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $stageExe))
+        {
+            Copy-Item $stageExe $repoExe -Force
+            Remove-Item $stageExe -Force -ErrorAction SilentlyContinue
+            if (Test-Path $repoExe) { $exePath = $repoExe }
+        }
         else { Write-Host "MSBuild failed with exit code $LASTEXITCODE." -ForegroundColor Yellow }
     }
     else
@@ -210,27 +219,19 @@ if (-not $exePath)
 if (-not $exePath)
 {
     Write-Host ""
-    Write-Host "No executable available (no local exe, release download failed, build failed)." -ForegroundColor Red
+    Write-Host "No executable available (no repo-root exe, release download failed, build failed)." -ForegroundColor Red
     Write-Log "no executable available"
     Read-Host "Press Enter to close"
     exit 1
 }
 
-# Keep the copies the in-app updater and older shortcuts expect in sync
-# (mirrors only the exe chosen above - never a downgrade of an existing one,
-# because downloads only happen when no local exe exists at all).
-$mirrored = $true
-try
+# Single-exe enforcement: remove a stale dev-build copy so it can never be
+# launched by accident (dev builds recreate source\build\NIGHTFALL.exe;
+# copy it to the repo root and delete it after local builds).
+if (Test-Path $buildExe)
 {
-    Copy-Item $exePath $repoExe -Force
-    New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot 'source\build') | Out-Null
-    Copy-Item $exePath $buildExe -Force
-}
-catch
-{
-    $mirrored = $false
-    Write-Host "Could not mirror the binary into the repo: $($_.Exception.Message)" -ForegroundColor Yellow
-    Write-Log "mirror failed: $($_.Exception.Message)"
+    Write-Log "removing stale build-output exe: $buildExe"
+    Remove-Item $buildExe -Force -ErrorAction SilentlyContinue
 }
 
 # ---------------------------------------------------------------------------
@@ -264,21 +265,10 @@ if (Test-Path $daemon)
 }
 
 # ---------------------------------------------------------------------------
-# 5. Launch.
+# 5. Launch the one repo-root exe (it sits next to offsets.json, configs and
+#    splash assets; the app also chdirs to its own folder).
 # ---------------------------------------------------------------------------
-# The app chdirs to its own folder, so the running copy has to sit next to
-# offsets.json, configs and splash assets. Prefer the repo copy (all data is
-# already there, freshly pulled in step 2); fall back to the app-folder copy
-# and sync the data files next to it.
 $launchExe = $repoExe
-if (-not $mirrored -or -not (Test-Path $launchExe))
-{
-    Write-Host "Using app-folder copy; syncing offsets/configs/splash next to it." -ForegroundColor Yellow
-    Copy-Item (Join-Path $repoRoot 'offsets.json') $appDir -Force -ErrorAction SilentlyContinue
-    if (Test-Path (Join-Path $repoRoot 'splash')) { Copy-Item (Join-Path $repoRoot 'splash') $appDir -Recurse -Force -ErrorAction SilentlyContinue }
-    if (Test-Path (Join-Path $repoRoot 'configs')) { Copy-Item (Join-Path $repoRoot 'configs') $appDir -Recurse -Force -ErrorAction SilentlyContinue }
-    $launchExe = $exePath
-}
 
 # Launch args: normally NO --no-update, so the built-in SelfUpdate can fetch
 # a newer GitHub Release build on startup. Exception: when this run just

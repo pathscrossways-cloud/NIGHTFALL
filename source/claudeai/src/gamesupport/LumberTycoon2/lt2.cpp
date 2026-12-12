@@ -38,11 +38,17 @@ namespace lt2
 
 	void teleport_to(const math::vector3& pos)
 	{
-		auto ri = cache::cached_local_player.parts.find("HumanoidRootPart");
-		if (ri == cache::cached_local_player.parts.end() || ri->second.address == 0)
-			return;
+		rbx::part_t local_part{};
+		{
+			std::lock_guard<std::mutex> lock(cache::mtx);
+			auto ri = cache::cached_local_player.parts.find("HumanoidRootPart");
+			if (ri == cache::cached_local_player.parts.end() || ri->second.address == 0)
+				return;
 
-		uintptr_t local_prim = memory->read<uintptr_t>(ri->second.address + Offsets::BasePart::Primitive);
+			local_part = ri->second;
+		}
+
+		uintptr_t local_prim = memory->read<uintptr_t>(local_part.address + Offsets::BasePart::Primitive);
 		if (local_prim == 0)
 			return;
 

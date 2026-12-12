@@ -321,10 +321,20 @@ void explorer::explorer_t::render_part_properties()
 	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.1f, 0.5f, 0.1f, 1.0f));
 	if (ImGui::Button("TELEPORT", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
 	{
-		auto ri = cache::cached_local_player.parts.find("HumanoidRootPart");
-		if (ri != cache::cached_local_player.parts.end() && ri->second.address != 0)
+		rbx::part_t local_part{};
+		bool has_local_part = false;
 		{
-			uintptr_t local_prim = memory->read<uintptr_t>(ri->second.address + Offsets::BasePart::Primitive);
+			std::lock_guard<std::mutex> lock(cache::mtx);
+			auto ri = cache::cached_local_player.parts.find("HumanoidRootPart");
+			if (ri != cache::cached_local_player.parts.end() && ri->second.address != 0)
+			{
+				local_part = ri->second;
+				has_local_part = true;
+			}
+		}
+		if (has_local_part)
+		{
+			uintptr_t local_prim = memory->read<uintptr_t>(local_part.address + Offsets::BasePart::Primitive);
 			if (local_prim != 0)
 			{
 				math::vector3 target_pos = position;
@@ -390,10 +400,20 @@ void explorer::explorer_t::render_model_teleport()
 	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.1f, 0.5f, 0.1f, 1.0f));
 	if (ImGui::Button("TELEPORT", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
 	{
-		auto ri = cache::cached_local_player.parts.find("HumanoidRootPart");
-		if (ri != cache::cached_local_player.parts.end() && ri->second.address != 0)
+		rbx::part_t local_part{};
+		bool has_local_part = false;
 		{
-			uintptr_t local_prim = memory->read<uintptr_t>(ri->second.address + Offsets::BasePart::Primitive);
+			std::lock_guard<std::mutex> lock(cache::mtx);
+			auto ri = cache::cached_local_player.parts.find("HumanoidRootPart");
+			if (ri != cache::cached_local_player.parts.end() && ri->second.address != 0)
+			{
+				local_part = ri->second;
+				has_local_part = true;
+			}
+		}
+		if (has_local_part)
+		{
+			uintptr_t local_prim = memory->read<uintptr_t>(local_part.address + Offsets::BasePart::Primitive);
 			if (local_prim != 0)
 			{
 				math::vector3 target_pos = position;

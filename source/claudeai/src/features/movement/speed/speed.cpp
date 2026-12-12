@@ -15,14 +15,24 @@
 
 static void speed_hack()
 {
-	if (cache::cached_local_player.instance.address == 0)
-		return;
+	// Snapshot under cache::mtx (cache thread copy-assigns the entity -
+	// unordered_map + strings - under that mutex; unlocked find races it).
+	rbx::part_t root_part{};
+	std::uint64_t humanoid_addr = 0;
+	{
+		std::lock_guard<std::mutex> lock(cache::mtx);
+		if (cache::cached_local_player.instance.address == 0)
+			return;
 
-	auto root_it = cache::cached_local_player.parts.find("HumanoidRootPart");
-	if (root_it == cache::cached_local_player.parts.end() || root_it->second.address == 0)
-		return;
+		auto root_it = cache::cached_local_player.parts.find("HumanoidRootPart");
+		if (root_it == cache::cached_local_player.parts.end() || root_it->second.address == 0)
+			return;
 
-	rbx::primitive_t prim = root_it->second.get_primitive();
+		root_part = root_it->second;
+		humanoid_addr = cache::cached_local_player.humanoid.address;
+	}
+
+	rbx::primitive_t prim = root_part.get_primitive();
 	if (prim.address == 0)
 		return;
 
@@ -57,12 +67,12 @@ static void speed_hack()
 		}
 		else if (settings::movement::speedhack::mode == 1)
 		{
-			if (cache::cached_local_player.humanoid.address != 0)
+			if (humanoid_addr != 0)
 			{
 				for (int i = 0; i < 25000; i++)
 				{
-					memory->write<float>(cache::cached_local_player.humanoid.address + Offsets::Humanoid::Walkspeed, settings::movement::speedhack::speed);
-					memory->write<float>(cache::cached_local_player.humanoid.address + Offsets::Humanoid::WalkspeedCheck, settings::movement::speedhack::speed);
+					memory->write<float>(humanoid_addr + Offsets::Humanoid::Walkspeed, settings::movement::speedhack::speed);
+					memory->write<float>(humanoid_addr + Offsets::Humanoid::WalkspeedCheck, settings::movement::speedhack::speed);
 				}
 			}
 		}
@@ -90,12 +100,17 @@ void movement::speed::run()
 
 		else if (speedhack_was_active && settings::movement::speedhack::mode == 1)
 		{
-			if (cache::cached_local_player.humanoid.address != 0)
+			std::uint64_t humanoid_addr = 0;
+			{
+				std::lock_guard<std::mutex> lock(cache::mtx);
+				humanoid_addr = cache::cached_local_player.humanoid.address;
+			}
+			if (humanoid_addr != 0)
 			{
 				for (int i = 0; i < 100; i++)
 				{
-					memory->write<float>(cache::cached_local_player.humanoid.address + Offsets::Humanoid::Walkspeed, 16.0f);
-					memory->write<float>(cache::cached_local_player.humanoid.address + Offsets::Humanoid::WalkspeedCheck, 16.0f);
+					memory->write<float>(humanoid_addr + Offsets::Humanoid::Walkspeed, 16.0f);
+					memory->write<float>(humanoid_addr + Offsets::Humanoid::WalkspeedCheck, 16.0f);
 				}
 			}
 			speedhack_was_active = false;

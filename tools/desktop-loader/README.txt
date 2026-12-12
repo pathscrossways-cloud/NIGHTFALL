@@ -11,16 +11,18 @@ What it does, in order:
   3. Git sync: fetch + fast-forward pull of the current branch (--ff-only).
      If the tree has uncommitted changes or the branch diverged, it logs a
      warning and continues with the local copy. It never forces or resets.
-  4. Exe: if a local NIGHTFALL.exe already exists (repo root, this folder's
-     app\ directory, or source\build), it is kept and used as-is - a newer
-     local build is never downgraded by a Release download. Only when no
-     local exe exists does it download the latest Release NIGHTFALL.exe
-     (via gh release download, or a direct releases/latest/download URL).
-     Only if that also fails does it build Release x64 from source
-     (MSBuild discovered via vswhere / common VS2022 paths).
-  5. Copies the chosen binary into the repo root and source\build so it sits
-     next to configs, splash assets and the offsets.json that the offsets
-     daemon updates.
+  4. Exe (exactly one launchable copy: the repo-root NIGHTFALL.exe): if it
+     already exists it is kept and used as-is - a newer local build is never
+     downgraded by a Release download, and SelfUpdate fetches newer builds
+     on launch. Only when no repo-root exe exists does it download the
+     latest Release NIGHTFALL.exe straight to the repo root (via gh release
+     download, or a direct releases/latest/download URL). Only if that also
+     fails does it build Release x64 from source (MSBuild discovered via
+     vswhere / common VS2022 paths) into a temp staging folder, copy the
+     exe to the repo root, and delete the staged copy. A stale
+     source\build\NIGHTFALL.exe from a dev build is removed before launch.
+  5. (No mirroring: the repo-root exe already sits next to configs, splash
+     assets and the offsets.json that the offsets daemon updates.)
   6. Starts the offsets daemon if it is not already running (it dumps fresh
      offsets for new Roblox client versions into this same repo).
   7. Launches NIGHTFALL. Normally WITHOUT --no-update, so the built-in
@@ -34,7 +36,7 @@ freshly built/downloaded exe, exclude the repo folder manually.
 Files:
   Loader.bat   - double-click this
   Loader.ps1   - the actual sync + launch logic (PS 5.1)
-  app\         - used for downloaded/built exe + loader.log
+  (loader log: %TEMP%\nightfall-loader.log)
 
 Keep shortcuts pointing at this repo copy of Loader.bat. A copied Loader.ps1
 (e.g. on the Desktop) is a stale snapshot and will not see loader updates.

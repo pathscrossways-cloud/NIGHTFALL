@@ -606,16 +606,30 @@ void Menu::DrawWatermark()
     if (settings::watermark::show_display_name || settings::watermark::show_username)
     {
         std::string player_str;
-        if (cache::cached_local_player.instance.address != 0)
+        // Snapshot strings under cache::mtx: the cache thread copy-assigns
+        // cached_local_player (std::string members) under that mutex;
+        // unlocked reads here race buffer free/realloc (heap corruption).
+        std::string wm_display_name, wm_name;
+        bool wm_has_local = false;
         {
-            if (settings::watermark::show_display_name && !cache::cached_local_player.display_name.empty())
-                player_str = cache::cached_local_player.display_name;
-            if (settings::watermark::show_username && !cache::cached_local_player.name.empty())
+            std::lock_guard<std::mutex> lock(cache::mtx);
+            if (cache::cached_local_player.instance.address != 0)
+            {
+                wm_has_local = true;
+                wm_display_name = cache::cached_local_player.display_name;
+                wm_name = cache::cached_local_player.name;
+            }
+        }
+        if (wm_has_local)
+        {
+            if (settings::watermark::show_display_name && !wm_display_name.empty())
+                player_str = wm_display_name;
+            if (settings::watermark::show_username && !wm_name.empty())
             {
                 if (!player_str.empty())
-                    player_str += " (@" + cache::cached_local_player.name + ")";
+                    player_str += " (@" + wm_name + ")";
                 else
-                    player_str = "@" + cache::cached_local_player.name;
+                    player_str = "@" + wm_name;
             }
         }
         append(player_str);

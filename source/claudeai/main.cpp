@@ -16,6 +16,16 @@
 // Installed as the very first thing in main(), before any worker thread is
 // spawned. Best-effort only: if dump creation fails for any reason the
 // process still terminates through the normal path (WER), nothing changes.
+//
+// COVERAGE LIMIT (verified 2026-12-12, heap hunt): this handler CANNOT
+// capture fail-fast terminations. STATUS_HEAP_CORRUPTION (0xc0000374)
+// detected inside ntdll and __fastfail/CRT-abort paths (0xc0000409) kill
+// the process via int 0x29 without dispatching to SEH unhandled-exception
+// filters or std::terminate - hence recurring 0xc0000374 crashes produced
+// no .dmp, while ordinary unhandled SEH and escaping C++ exceptions do.
+// There is no reliable public callback for fastfail; heap-corruption
+// stacks must be obtained from a diagnostic build (ASan / PageHeap),
+// not from this handler. It remains for the classes it can reach.
 // ---------------------------------------------------------------------------
 namespace
 {

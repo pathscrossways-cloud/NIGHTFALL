@@ -209,8 +209,28 @@ namespace
 	// holder blocks; merging the top few avoids missing attack tracks
 	// that live outside the single best block.
 	std::uintptr_t g_anim_extra_offs[3]{ 0, 0, 0 };
-	std::uint64_t g_anim_discovery_retry{ 0 };
 	bool g_anim_discovery_done{ false };
+
+	// Per-Animator discovery cache (round 4). Live evidence: a globally
+	// discovered winner (+0x800 from one guard) was useless for another
+	// guard (own winner +0x7c8 found only after repeated failures), and
+	// zero-track ticks burned 15-30s before a retry landed. Holder fields
+	// are per-Animator heap blocks, not one structural slot, so each
+	// Animator gets its own best/extras + retry clock. Keyed by Animator
+	// pointer (long-lived per character); bounded to 64 entries with
+	// clear-all on overflow, plus age pruning (30s unseen) in the cue
+	// tick. A stale entry left by a reused address can only add a wasted
+	// holder scan - the per-animator zero-yield trigger re-discovers.
+	struct anim_container_cache_t
+	{
+		std::uintptr_t best_off{ 0 };
+		std::uintptr_t extra_offs[3]{ 0, 0, 0 };
+		std::uint64_t next_retry{ 0 };
+		std::uint64_t last_seen{ 0 };
+		bool discovered{ false };
+	};
+	std::unordered_map<std::uint64_t, anim_container_cache_t> g_animator_cache{};
+	int g_dbg_animator_discoveries{ 0 };
 	int g_dbg_tracks_last_tick{ 0 };
 	int g_dbg_zero_track_enemies{ 0 };
 	int g_dbg_no_animator{ 0 };
@@ -424,6 +444,13 @@ namespace
 
 		const std::uintptr_t container_off = Offsets::Animator::ActiveAnimations;
 
+		// Per-Animator cache entry (bounded; see declaration at globals).
+		if (g_animator_cache.find(animator.address) == g_animator_cache.end()
+			&& g_animator_cache.size() >= 64)
+			g_animator_cache.clear();
+		anim_container_cache_t& acache = g_animator_cache[animator.address];
+		acache.last_seen = now_ms();
+
 		auto try_holder_at = [&](std::uintptr_t off) {
 			if (!off || off == Offsets::Instance::This)
 				return;
@@ -457,13 +484,24 @@ namespace
 		for (std::uintptr_t extra_off : g_anim_extra_offs)
 			if (extra_off)
 				try_holder_at(extra_off);
-		// Discovery runs when nothing was found OR until it has succeeded
-		// once this session. The second clause is essential: a persisted
-		// holder that yields only locomotion tracks (out non-empty) must not
-		// starve out discovery of the blocks that hold attack tracks.
-		if ((out.empty() || !g_anim_discovery_done) && now_ms() >= g_anim_discovery_retry)
+		if (acache.discovered)
 		{
-			g_anim_discovery_retry = now_ms() + 5000;
+			if (acache.best_off)
+				try_holder_at(acache.best_off);
+			for (std::uintptr_t extra_off : acache.extra_offs)
+				if (extra_off)
+					try_holder_at(extra_off);
+		}
+		// Per-Animator discovery trigger: this Animator yields nothing from
+		// persisted+global+own holders, or its own discovery has never run.
+		// First encounter resolves immediately (own retry clock, 5s), not
+		// after global-retry delays. The !discovered clause also keeps a
+		// locomotion-only persisted yield from starving out own discovery.
+		const bool need_discovery = out.empty() || !acache.discovered;
+		if (need_discovery && now_ms() >= acache.next_retry)
+		{
+			const bool trigger_zero = out.empty();
+			acache.next_retry = now_ms() + 5000;
 			// Full one-time scan (mirrors the dumper): record every field
 			// whose holder yields tracks, then keep the best plus up to
 			// three other multi-track fields. Tracks for one Animator are
@@ -475,7 +513,7 @@ namespace
 			++g_dbg_discovery_attempts;
 			for (std::uintptr_t off = 0x10; off < 0x1400; off += 8)
 			{
-				if (off == container_off || off == g_anim_discovered_off)
+				if (off == container_off || off == g_anim_discovered_off || off == acache.best_off)
 					continue;
 				const std::uint64_t holder =
 					memory->read<std::uint64_t>(animator.address + off);
@@ -495,8 +533,8 @@ namespace
 				});
 			g_dbg_discovery_best_tracks = found.empty() ? 0 : found.front().first;
 			parry_log_throttled("discovery-attempt", 15000,
-				"discovery attempt=%d animator=0x%llx holders_tried=%d candidates=%llu track_class_ok=%llu anim_ptr_ok=%llu anim_accept_ok=%llu accepted=%llu sample=%s best=%s",
-				g_dbg_discovery_attempts,
+				"discovery attempt=%d animator=0x%llx trigger=%s holders_tried=%d candidates=%llu track_class_ok=%llu anim_ptr_ok=%llu anim_accept_ok=%llu accepted=%llu sample=%s best=%s",
+				g_dbg_discovery_attempts, trigger_zero ? "peranim-zero" : "peranim-first",
 				static_cast<unsigned long long>(animator.address), holders_tried,
 				static_cast<unsigned long long>(attempt_stats.qwords),
 				static_cast<unsigned long long>(attempt_stats.track_class_ok),
@@ -509,20 +547,30 @@ namespace
 			{
 				const std::uintptr_t best_off = found.front().second;
 				const std::size_t best_tracks = found.front().first;
+				// Per-Animator winner (primary) + global hint (fallback for
+				// Animators not yet discovered on their own).
+				acache.best_off = best_off;
+				acache.discovered = true;
 				g_anim_discovered_off = best_off;
 				g_anim_discovery_done = true;
+				++g_dbg_animator_discoveries;
 				int extra_count = 0;
 				for (std::size_t i = 1; i < found.size() && extra_count < 3; ++i)
 				{
 					if (found[i].first >= 2)
-						g_anim_extra_offs[extra_count++] = found[i].second;
+					{
+						acache.extra_offs[extra_count] = found[i].second;
+						g_anim_extra_offs[extra_count] = found[i].second;
+						++extra_count;
+					}
 				}
-				parry_logf("anim container: discovered animator+0x%llx (%zu tracks, %zu candidate fields, %d extra holders; persisted=0x%llx tracks=%zu)",
-					static_cast<unsigned long long>(best_off), best_tracks,
+				parry_logf("anim container: discovered animator+0x%llx for animator=0x%llx (%zu tracks, %zu candidate fields, %d extra holders; persisted=0x%llx tracks=%zu)",
+					static_cast<unsigned long long>(best_off),
+					static_cast<unsigned long long>(animator.address), best_tracks,
 					found.size(), extra_count,
 					static_cast<unsigned long long>(container_off), out.size());
 				try_holder_at(best_off);
-				for (std::uintptr_t extra_off : g_anim_extra_offs)
+				for (std::uintptr_t extra_off : acache.extra_offs)
 					if (extra_off)
 						try_holder_at(extra_off);
 			}
@@ -2078,16 +2126,12 @@ namespace
 					e.name.c_str(), e.has_humanoid ? 1 : 0, e.distance, max_range, s.mobs.size());
 				continue;
 			}
-			if (!enemy_faces_local(e, s.local_position, settings::deepwoken::anim_cue_facing_dot))
-			{
-				parry_log_throttled("facing:" + e.name, 3000,
-					"skip=facing enemy=%s d=%.1f dot=%.2f need>=%.2f",
-					e.name.c_str(), e.distance,
-					enemy_facing_dot(e, s.local_position),
-					settings::deepwoken::anim_cue_facing_dot);
-				continue;
-			}
-
+			// Warming (round 4): no facing gate here. Track harvesting and
+			// per-Animator discovery run for every in-range enemy; the
+			// facing gate below only suppresses the REACTION. Previously
+			// facing-failed ticks never called read_active_animations, so
+			// discovery never warmed for strafed enemies (live evidence:
+			// facing skips at d=5.8 with zero_track windows building).
 			const std::vector<active_anim_t> anims = read_active_animations(e.instance);
 			g_dbg_tracks_last_tick += static_cast<int>(anims.size());
 			if (anims.empty())
@@ -2110,6 +2154,7 @@ namespace
 			// pooled/replayed AnimationTrack - i.e. every repeat swing and
 			// every combo follow-up - was invisible forever.
 			std::unordered_map<std::uint64_t, bool> fresh;
+			int fresh_count = 0;
 			for (const active_anim_t& a : anims)
 			{
 				if (a.id.empty() || a.track == 0)
@@ -2150,6 +2195,8 @@ namespace
 				tr.last_time = a.time;
 				tr.has_time = true;
 				fresh[a.track] = is_new;
+				if (is_new)
+					++fresh_count;
 
 				// Known table clips are attacks by definition; never let the
 				// locomotion baseline swallow them (a long windup > baseline
@@ -2190,6 +2237,11 @@ namespace
 			float cue_progress_s = 0.f;
 			float cue_speed = 1.f;
 			int cue_remaining_ms = 0;
+			// First fresh track's playhead/speed regardless of table hit -
+			// used to enrich unknown-id logs for later calibration.
+			float cue_first_progress_s = 0.f;
+			float cue_first_speed = 1.f;
+			bool cue_first_set = false;
 			if (now - st.first_obs >= 700)
 			{
 				for (const active_anim_t& a : anims)
@@ -2206,6 +2258,12 @@ namespace
 					// attack clip; it only filters unknown fluff clips.
 					if (!hit && st.baseline.find(a.id) != st.baseline.end())
 						continue;
+					if (!cue_first_set)
+					{
+						cue_first_set = true;
+						cue_first_progress_s = a.time;
+						cue_first_speed = a.speed;
+					}
 					cue = true;
 					cue_ids += " ";
 					cue_ids += a.id;
@@ -2254,6 +2312,19 @@ namespace
 					static_cast<unsigned long long>(now - st.last_cue));
 				continue;
 			}
+			// Facing gates the REACTION only (harvesting/discovery already
+			// ran above - warming). Fresh tracks seen while facing failed
+			// are not retroactively cued on later ticks (fresh is one-tick).
+			if (!enemy_faces_local(e, s.local_position, settings::deepwoken::anim_cue_facing_dot))
+			{
+				parry_log_throttled("facing:" + e.name, 3000,
+					"skip=facing enemy=%s d=%.1f dot=%.2f need>=%.2f fresh=%d ids=%s (harvested/warmed, reaction gated)",
+					e.name.c_str(), e.distance,
+					enemy_facing_dot(e, s.local_position),
+					settings::deepwoken::anim_cue_facing_dot, fresh_count, cue_ids.c_str());
+				continue;
+			}
+
 			// last_cue is only stamped when an action is actually queued
 			// below; stamping it here used to consume the cooldown even when
 			// a later gate (unknown-id, range, miss roll, break guard)
@@ -2279,8 +2350,9 @@ namespace
 			// user opts in they should not trigger a blind parry.
 			if (!cue_hit && settings::deepwoken::anim_known_only)
 			{
-				parry_logf("skip=unknown-id enemy=%s d=%.1f ids=%s known_only=1",
-					e.name.c_str(), e.distance, cue_ids.c_str());
+				parry_logf("skip=unknown-id enemy=%s d=%.1f ids=%s progress=%.2fs speed=%.2f known_only=1",
+					e.name.c_str(), e.distance, cue_ids.c_str(),
+					cue_first_progress_s, cue_first_speed);
 				continue;
 			}
 
@@ -2333,6 +2405,12 @@ namespace
 			bool want_dodge = settings::deepwoken::auto_dodge
 				&& random_int(0, 3) == 0;
 
+			// Log-only timing evidence (no behavior change): how far into
+			// the clip we already were vs the tuned delay. A future
+			// late-first-seen threshold must be decided from this data,
+			// not guessed - the 0.70s-progress Slash3 send was unproven.
+			int tuned_effective = settings::deepwoken::anim_cue_delay_ms;
+			int elapsed_effective = 0;
 			if (cue_hit)
 			{
 				// A calibrated delay is the time from clip start to the hit, so
@@ -2346,6 +2424,8 @@ namespace
 				const float sp = (cue_speed > 0.05f && cue_speed < 20.f) ? cue_speed : 1.f;
 				const int elapsed = std::clamp(
 					static_cast<int>(cue_progress_s / sp * 1000.f), 0, 900);
+				tuned_effective = tuned;
+				elapsed_effective = elapsed;
 				parry_ms = tuned - elapsed + bias + jitter;
 				dodge_ms = tuned - elapsed + bias + jitter;
 
@@ -2384,11 +2464,16 @@ namespace
 					static_cast<unsigned long long>(now - g_last_parry), cue_ids.c_str());
 
 			const bool do_parry = want_parry && !parry_blocked && !on_parry_cd;
-			parry_logf("decision enemy=%s d=%.1f dot=%.2f ids=%s known=%s tuned=%dms progress=%.2fs speed=%.2f bias=%d jitter=%d -> parry=%dms dodge=%dms queueF=%d queueDodge=%d break=%s%.0f%%",
+			parry_logf("decision enemy=%s d=%.1f dot=%.2f ids=%s known=%s tuned=%dms progress=%.2fs speed=%.2f progress_ms=%d tuned_ms=%d overshoot_ms=%d bias=%d jitter=%d -> parry=%dms dodge=%dms queueF=%d queueDodge=%d break=%s%.0f%%",
 				e.name.c_str(), e.distance,
 				enemy_facing_dot(e, s.local_position), cue_ids.c_str(),
 				cue_hit ? (cue_hit->label && *cue_hit->label ? cue_hit->label : cue_hit->id) : "none",
-				cue_hit ? cue_hit->delay_ms : -1, cue_progress_s, cue_speed, bias, jitter,
+				cue_hit ? cue_hit->delay_ms : -1, cue_progress_s, cue_speed,
+				cue_hit ? elapsed_effective
+					: static_cast<int>(cue_first_progress_s * 1000.f),
+				tuned_effective,
+				cue_hit ? (elapsed_effective - tuned_effective) : 0,
+				bias, jitter,
 				parry_ms, dodge_ms, do_parry ? 1 : 0, want_dodge ? 1 : 0,
 				break_read ? "" : "unread/", break_ratio * 100.f);
 
@@ -2408,6 +2493,18 @@ namespace
 		{
 			if (now - it->second.last_touch > 10000)
 				it = states.erase(it);
+			else
+				++it;
+		}
+
+		// Prune per-Animator container cache entries unseen for 30s
+		// (character despawned / client transition). Bounded clear-all at
+		// insert time is the hard cap; this keeps stale keys from
+		// accumulating across a long session.
+		for (auto it = g_animator_cache.begin(); it != g_animator_cache.end();)
+		{
+			if (now - it->second.last_seen > 30000)
+				it = g_animator_cache.erase(it);
 			else
 				++it;
 		}
@@ -3412,7 +3509,7 @@ namespace deepwoken
 				if (settings::deepwoken::parry_debug && hb_now - last_heartbeat >= 5000)
 				{
 					last_heartbeat = hb_now;
-					parry_logf("heartbeat local_valid=%d input_allowed=%d menu=%d mobs=%zu chests=%zu campfires=%zu live_children=%d tracks_window=%d zero_track_enemies_window=%d no_animator_window=%d container=persisted=0x%llx discovered=0x%llx discovery_done=%d discovery_attempts=%d discovery_best=%zu last_scan=%llums workspace=0x%llx",
+					parry_logf("heartbeat local_valid=%d input_allowed=%d menu=%d mobs=%zu chests=%zu campfires=%zu live_children=%d tracks_window=%d zero_track_enemies_window=%d no_animator_window=%d container=persisted=0x%llx discovered=0x%llx discovery_done=%d discovery_attempts=%d discovery_best=%zu animator_cache=%zu animator_discoveries=%d last_scan=%llums workspace=0x%llx",
 						working.local_valid ? 1 : 0,
 						input_allowed() ? 1 : 0,
 						Menu::m_bMenuVisible ? 1 : 0,
@@ -3423,6 +3520,7 @@ namespace deepwoken
 						static_cast<unsigned long long>(g_anim_discovered_off),
 						g_anim_discovery_done ? 1 : 0,
 						g_dbg_discovery_attempts, g_dbg_discovery_best_tracks,
+						g_animator_cache.size(), g_dbg_animator_discoveries,
 						static_cast<unsigned long long>(last_scan_ms),
 						static_cast<unsigned long long>(game::workspace.address));
 					g_dbg_tracks_last_tick = 0;

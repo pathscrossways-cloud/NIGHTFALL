@@ -976,12 +976,25 @@ void esp::run()
 	bool esp_has_local_pos = false;
 	if (settings::visuals::max_distance_enabled)
 	{
-		auto lp_it = cache::cached_local_player.parts.find("HumanoidRootPart");
-		if (lp_it == cache::cached_local_player.parts.end() || !lp_it->second.address)
-			lp_it = cache::cached_local_player.parts.find("Head");
-		if (lp_it != cache::cached_local_player.parts.end() && lp_it->second.address)
+		// Snapshot the part under cache::mtx: the cache thread copy-assigns
+		// cached_local_player (unordered_map + strings) under that mutex;
+		// an unlocked find here races bucket rehash/free (heap corruption).
+		rbx::part_t lp_part{};
+		bool lp_found = false;
 		{
-			rbx::primitive_t lp_prim = lp_it->second.get_primitive();
+			std::lock_guard<std::mutex> lock(cache::mtx);
+			auto lp_it = cache::cached_local_player.parts.find("HumanoidRootPart");
+			if (lp_it == cache::cached_local_player.parts.end() || !lp_it->second.address)
+				lp_it = cache::cached_local_player.parts.find("Head");
+			if (lp_it != cache::cached_local_player.parts.end() && lp_it->second.address)
+			{
+				lp_part = lp_it->second;
+				lp_found = true;
+			}
+		}
+		if (lp_found)
+		{
+			rbx::primitive_t lp_prim = lp_part.get_primitive();
 			if (lp_prim.address)
 			{
 				esp_local_pos = lp_prim.get_position();

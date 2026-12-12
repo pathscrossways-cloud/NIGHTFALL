@@ -1,5 +1,5 @@
 {
-    "latest":  "1.7.4",
+    "latest":  "1.7.5",
     "asset":  "",
-    "notes":  "Deepwoken: projectile/attack cue detection now includes arrows, bolts and thrown projectiles so auto air counter can see them."
+    "notes":  "Deepwoken auto-parry: per-Animator animation discovery + warming, aligned track collection, debug logging. Heap hardening: cache snapshot locking fixes. Single-exe loader (repo-root NIGHTFALL.exe only)."
 }
