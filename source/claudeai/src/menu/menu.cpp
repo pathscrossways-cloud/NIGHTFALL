@@ -1079,7 +1079,7 @@ void Menu::DrawMenu()
         pill_x -= attach_width;
         status_pill(draw, ImVec2(pill_x, window_bb.Min.y + 22.0f), attach_text, attached ? k_success : k_warning);
 
-        ImGui::SetCursorScreenPos(ImVec2(pill_x - 76.0f, window_bb.Min.y + 19.0f));
+        ImGui::SetCursorScreenPos(ImVec2(pill_x - 144.0f, window_bb.Min.y + 19.0f));
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(IM_COL32(31, 24, 47, 255)));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(IM_COL32(46, 35, 70, 255)));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(IM_COL32(60, 46, 88, 255)));
@@ -1089,6 +1089,9 @@ void Menu::DrawMenu()
             render->apply_window_style();
             m_bMenuVisible = false;
         }
+        ImGui::SameLine(0.0f, 6.0f);
+        if (ImGui::Button("EXIT", ImVec2(62.0f, 28.0f)))
+            settings::menu::shutdown_requested = true;
         ImGui::PopStyleColor(3);
 
         const float sidebar_width = std::clamp(window_bb.GetWidth() * 0.23f, 188.0f, 248.0f);

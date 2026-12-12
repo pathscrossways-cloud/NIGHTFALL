@@ -368,6 +368,13 @@ int main(int argc, char** argv)
 
         render->start_render();
 
+        if (settings::menu::shutdown_requested)
+        {
+            Menu::Shutdown();
+            render->running = false;
+            std::exit(0);
+        }
+
         if (!should_render_ui())
         {
             render->end_render();

@@ -277,6 +277,7 @@ namespace settings
 		inline std::atomic<bool> console_startup_complete{ false };
 		inline bool performance_mode{ false };
 		inline bool randomize_window_identity{ true };
+		inline std::atomic<bool> shutdown_requested{ false };
 	}
 
 	namespace lighting

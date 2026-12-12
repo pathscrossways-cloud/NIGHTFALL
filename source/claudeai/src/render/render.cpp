@@ -74,7 +74,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
 	case WM_SYSKEYDOWN:
 		if (wParam == VK_F4) {
-			DestroyWindow(hwnd);
+			// Let the render loop shut down cleanly instead of destroying the
+			// window out from under the D3D swap chain.
+			settings::menu::shutdown_requested = true;
 			return 0;
 		}
 		break;
