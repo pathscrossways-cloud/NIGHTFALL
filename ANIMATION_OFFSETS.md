@@ -49,17 +49,29 @@ Instead of trusting one offset, the dumper **discovers it structurally**:
    for the descriptor whose class name is `AnimationTrack` (all descriptors
    share the `Humanoid` descriptor vtable).
 3. Scan `Animator + off` for `off` in `0..0x1400` step 8.
-4. For each pointer field, read the pointed-to block and look for a pointer
-   whose `ClassDescriptor` equals the `AnimationTrack` descriptor.
-5. The first matching field offset is the active-animation container slot; it is
-   cached and written into `offsets.json` as
-   `Offsets.Animator.ActiveAnimations`.
+4. For each pointer field, read the pointed-to block and count pointers whose
+   `ClassDescriptor` equals the `AnimationTrack` descriptor.
+5. Reject a candidate when the holder is the Animator itself or another
+   `Instance` (see the `0x8` pitfall below), then pick the field that reaches
+   the most tracks (ties: lowest offset) and cache it. It is written into
+   `offsets.json` as `Offsets.Animator.ActiveAnimations`.
+
+### Pitfall: `Instance.This` is `0x8`
+
+`Instance.This` (offset `0x8`) is an engine self/handle pointer, **not**
+animation data. An earlier heuristic ("first field whose target block contains a
+track") returned `animator+0x8`, which produced a false positive that validated
+only because the handle resolved back into the Animator. The discovery now logs
+every candidate as `[animdiag] field +0x.. holder 0x.. self=.. instance=.. tracks=..`
+and only accepts `self=0, instance=0` holders. Anything else is ignored, and the
+cheat additionally falls back to scanning the Animator block directly when no
+container is persisted.
 
 To enumerate the current tracks of a character:
 
 1. `humanoid = Model.Humanoid`
 2. `animator = humanoid.Animator`
-3. `container = *(animator + ActiveAnimations)`
+3. `container = *(animator + ActiveAnimations)` (0 = scan the Animator directly)
 4. Scan `container` for `AnimationTrack` instances (same validation as above).
 
 ## Diagnostics
