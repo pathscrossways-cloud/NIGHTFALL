@@ -405,6 +405,8 @@ namespace config
 		write_float(ss, "anim_cue_facing_dot", settings::deepwoken::anim_cue_facing_dot);
 		write_int(ss, "anim_cue_cooldown_ms", settings::deepwoken::anim_cue_cooldown_ms);
 		write_int(ss, "anim_cue_baseline_ms", settings::deepwoken::anim_cue_baseline_ms);
+	write_int(ss, "anim_cue_bias_ms", settings::deepwoken::anim_cue_bias_ms);
+	write_bool(ss, "anim_known_only", settings::deepwoken::anim_known_only);
 		write_bool(ss, "spam_parry", settings::deepwoken::spam_parry);
 		write_int(ss, "parry_delay_ms", settings::deepwoken::parry_delay_ms);
 		write_int(ss, "parry_jitter_ms", settings::deepwoken::parry_jitter_ms);
@@ -631,6 +633,8 @@ namespace config
 		settings::deepwoken::anim_cue_facing_dot = 0.35f;
 		settings::deepwoken::anim_cue_cooldown_ms = 450;
 		settings::deepwoken::anim_cue_baseline_ms = 1400;
+	settings::deepwoken::anim_cue_bias_ms = 0;
+	settings::deepwoken::anim_known_only = true;
 		settings::deepwoken::spam_parry = false;
 		settings::deepwoken::parry_delay_ms = 90;
 		settings::deepwoken::parry_jitter_ms = 45;
@@ -962,6 +966,8 @@ namespace config
 			settings::deepwoken::anim_cue_facing_dot = read_float(dw_combat_section, "anim_cue_facing_dot", settings::deepwoken::anim_cue_facing_dot);
 			settings::deepwoken::anim_cue_cooldown_ms = read_int(dw_combat_section, "anim_cue_cooldown_ms", settings::deepwoken::anim_cue_cooldown_ms);
 			settings::deepwoken::anim_cue_baseline_ms = read_int(dw_combat_section, "anim_cue_baseline_ms", settings::deepwoken::anim_cue_baseline_ms);
+	settings::deepwoken::anim_cue_bias_ms = read_int(dw_combat_section, "anim_cue_bias_ms", settings::deepwoken::anim_cue_bias_ms);
+	settings::deepwoken::anim_known_only = read_bool(dw_combat_section, "anim_known_only", settings::deepwoken::anim_known_only);
 			settings::deepwoken::spam_parry = read_bool(dw_combat_section, "spam_parry", settings::deepwoken::spam_parry);
 			settings::deepwoken::parry_delay_ms = read_int(dw_combat_section, "parry_delay_ms", settings::deepwoken::parry_delay_ms);
 			settings::deepwoken::parry_jitter_ms = read_int(dw_combat_section, "parry_jitter_ms", settings::deepwoken::parry_jitter_ms);

@@ -2,6 +2,7 @@
 
 #include "deepwoken.h"
 #include "parry_db.h"
+#include "anim_times.hpp"
 
 #include <windows.h>
 #include <imgui/imgui.h>
@@ -1570,6 +1571,7 @@ namespace
 
 			bool cue = false;
 			std::string cue_ids;
+			const deepwoken::anim_time_t* cue_hit = nullptr;
 			if (now - st.first_obs >= 700)
 			{
 				for (const active_anim_t& a : anims)
@@ -1586,6 +1588,20 @@ namespace
 					cue = true;
 					cue_ids += " ";
 					cue_ids += a.id;
+
+					// Known attack clips carry a calibrated hit delay, so prefer
+					// the slowest one when several fire in the same tick.
+					if (const deepwoken::anim_time_t* hit = deepwoken::find_attack_anim(a.id))
+					{
+						if (hit->label && *hit->label)
+						{
+							cue_ids += "(";
+							cue_ids += hit->label;
+							cue_ids += ")";
+						}
+						if (!cue_hit || hit->delay_ms > cue_hit->delay_ms)
+							cue_hit = hit;
+					}
 				}
 			}
 
@@ -1609,15 +1625,25 @@ namespace
 				std::fflush(file);
 			}
 
+			if (!settings::deepwoken::auto_parry && !settings::deepwoken::auto_dodge)
+				continue;
+
+			// Unknown clips are usually fluff, taunts or new moves; unless the
+			// user opts in they should not trigger a blind parry.
+			if (!cue_hit && settings::deepwoken::anim_known_only)
+				continue;
+
+			// Every table entry carries the distance its timing was tuned for.
+			if (cue_hit && cue_hit->range > 0
+				&& e.distance > static_cast<float>(cue_hit->range))
+				continue;
+
 			if (settings::deepwoken::legit_mode)
 			{
 				const int miss = std::clamp(settings::deepwoken::reaction_miss_percent, 0, 40);
 				if (miss > 0 && random_int(0, 99) < miss)
 					continue;
 			}
-
-			if (!settings::deepwoken::auto_parry && !settings::deepwoken::auto_dodge)
-				continue;
 
 			bool parry_blocked = false;
 			if (settings::deepwoken::break_guard)
@@ -1630,11 +1656,54 @@ namespace
 
 			const int jitter = settings::deepwoken::legit_mode
 				? random_int(0, (std::max)(1, settings::deepwoken::parry_jitter_ms)) : 0;
+			const int bias = std::clamp(settings::deepwoken::anim_cue_bias_ms, -300, 500);
 
-			if (settings::deepwoken::auto_parry && !parry_blocked)
-				queue_action('F', settings::deepwoken::anim_cue_delay_ms + jitter);
-			if (settings::deepwoken::auto_dodge && random_int(0, 3) == 0)
-				queue_action(dodge_key(), settings::deepwoken::dodge_delay_ms + jitter);
+			int parry_ms = settings::deepwoken::anim_cue_delay_ms + jitter;
+			int dodge_ms = settings::deepwoken::dodge_delay_ms + jitter;
+			bool want_parry = settings::deepwoken::auto_parry;
+			bool want_dodge = settings::deepwoken::auto_dodge
+				&& random_int(0, 3) == 0;
+
+			if (cue_hit)
+			{
+				// A calibrated delay is the time from clip start to the hit, so
+				// the key press itself must wait exactly that long.
+				const int tuned = cue_hit->delay_ms >= 0
+					? cue_hit->delay_ms
+					: settings::deepwoken::anim_cue_delay_ms;
+				parry_ms = tuned + bias + jitter;
+				dodge_ms = tuned + bias + jitter;
+
+				if (cue_hit->action == deepwoken::anim_action::dodge)
+				{
+					// Grabs and unblockables cannot be parried; dodge instead.
+					want_parry = false;
+					want_dodge = settings::deepwoken::auto_dodge;
+				}
+				else if (cue_hit->action == deepwoken::anim_action::parry)
+				{
+					want_parry = settings::deepwoken::auto_parry;
+					want_dodge = false;
+				}
+			}
+
+			parry_ms = (std::max)(0, parry_ms);
+			dodge_ms = (std::max)(0, dodge_ms);
+
+			if (std::FILE* file = anim_log_file())
+			{
+				std::fprintf(file, "%llu ANIMACT %-22s parry=%dms dodge=%dms action=%s\n",
+					static_cast<unsigned long long>(now), e.name.c_str(), parry_ms, dodge_ms,
+					!cue_hit ? "unknown"
+						: cue_hit->action == deepwoken::anim_action::dodge ? "dodge"
+						: cue_hit->action == deepwoken::anim_action::parry ? "parry" : "either");
+				std::fflush(file);
+			}
+
+			if (want_parry && !parry_blocked)
+				queue_action('F', parry_ms);
+			if (want_dodge)
+				queue_action(dodge_key(), dodge_ms);
 		}
 
 		for (auto it = states.begin(); it != states.end();)
@@ -2762,10 +2831,27 @@ namespace deepwoken
 				ImGui::SameLine();
 				ImGui::TextDisabled("(?)");
 				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("React to new animation tracks on nearby enemies. Learns each enemy's idle/walk loops and treats a new non-locomotion clip as an attack. Needs Auto Parry and/or Auto Dodge; uses Animator.ActiveAnimations.");
+					ImGui::SetTooltip("React to new animation tracks on nearby enemies. Learns each enemy's idle/walk loops and treats a new non-locomotion clip as an attack. Known clips use a calibrated hit delay and are parried or dodged accordingly. Needs Auto Parry and/or Auto Dodge; uses Animator.ActiveAnimations.");
 				if (settings::deepwoken::anim_cues)
 				{
-					ImAdd::SliderInt("Anim Cue Delay", &settings::deepwoken::anim_cue_delay_ms, 0, 600, "%d ms");
+					ImAdd::CheckBox("Known Attacks Only", &settings::deepwoken::anim_known_only);
+					ImGui::SameLine();
+					ImGui::TextDisabled("(?)");
+					if (ImGui::IsItemHovered())
+						ImGui::SetTooltip("Only react to clips found in the built-in Deepwoken timing table (250+ attacks, parry vs dodge aware). Disable to also react to unknown clips with the fallback delay below.");
+
+					ImAdd::SliderInt("Timing Bias", &settings::deepwoken::anim_cue_bias_ms, -250, 400, "%+d ms");
+					ImGui::SameLine();
+					ImGui::TextDisabled("(?)");
+					if (ImGui::IsItemHovered())
+						ImGui::SetTooltip("Shifts every calibrated table timing. Negative = press earlier, positive = later. Tune against your ping.");
+
+					ImAdd::SliderInt("Fallback Delay", &settings::deepwoken::anim_cue_delay_ms, 0, 600, "%d ms");
+					ImGui::SameLine();
+					ImGui::TextDisabled("(?)");
+					if (ImGui::IsItemHovered())
+						ImGui::SetTooltip("Used only for clips that are not in the timing table.");
+
 					ImAdd::SliderFloat("Anim Cue Range", &settings::deepwoken::anim_cue_range, 3.f, 40.f, "%.0f");
 					ImAdd::SliderInt("Anim Cue Cooldown", &settings::deepwoken::anim_cue_cooldown_ms, 100, 1500, "%d ms");
 				}

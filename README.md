@@ -129,7 +129,7 @@ hook, no Lua and no remote call:
 | Auto Uppercut | Jumps and attacks to perform an air uppercut; can trigger on the crouch key. |
 | Auto Air Counter | Right-clicks when a projectile/attack cue appears; midair-only by default. |
 | Roll Cancel | Taps M1 shortly after the dodge key to cut the roll recovery. |
-| Animation Cues | Learns each enemy's idle/walk animation loops from live `AnimationTrack` data, then parries/dodges when a *new* non-locomotion clip starts while that enemy is close and facing you. No hardcoded animation IDs. |
+| Animation Cues | Learns each enemy's idle/walk animation loops from live `AnimationTrack` data, then reacts when a *new* non-locomotion clip starts while that enemy is close and facing you. A built-in table of 250+ calibrated attack clips supplies the hit timing and whether the move must be parried or dodged (grabs/unblockables). Unknown clips can be ignored (default) or handled with a fallback delay. |
 
 Each has its own range, delay and cooldown sliders. Because NIGHTFALL is
 external, intent-based Mira behaviour (server-side attack reads, feint cue
@@ -140,6 +140,15 @@ copied verbatim.
 recovers structurally from the live client (see `ANIMATION_OFFSETS.md`). Enable
 it alone first to write `ANIMCUE` lines to `deepwoken-anim.log` and verify the
 detections, then turn on Auto Parry / Auto Dodge to let it act.
+
+Known clips are timed from the built-in table in
+`source/claudeai/src/features/deepwoken/anim_times.hpp`, which records the delay
+between the clip starting and the hit landing, the move's usable range, and
+whether it must be parried or dodged. `Timing Bias` shifts every calibrated
+delay (negative presses earlier) so you can compensate for latency.
+`ANIMACT` log lines show the delay and decision used for each detection.
+`Animation Cues` also skips clips whose move has a shorter range than the
+current distance, so distant AoEs do not trigger a wasted parry.
 
 ## Notes
 

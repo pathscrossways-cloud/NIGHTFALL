@@ -80,6 +80,15 @@ To enumerate the current tracks of a character:
 3. `container = *(animator + ActiveAnimations)` (0 = scan the Animator directly)
 4. Scan `container` for `AnimationTrack` instances (same validation as above).
 
+## Attack timing table
+
+`source/claudeai/src/features/deepwoken/anim_times.hpp` holds the calibrated
+attack timing table: animation asset id -> hit delay, usable range, and whether
+the move is parryable or must be dodged (grabs, unblockables). The values come
+from the publicly available AztubHub DeepWoken script's hand-tuned `animTimes`
+table, converted from seconds to integer milliseconds and reduced to data so the
+external overlay never runs game code.
+
 ## Using the track state
 
 `Animation Cues` only treats a track as an attack candidate when it is
