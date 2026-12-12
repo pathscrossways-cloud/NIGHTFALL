@@ -208,7 +208,20 @@ namespace
 
             finished_.store(false);
             running_.store(true);
-            thread_ = std::thread(&video_decoder::decode, this, path);
+            try
+            {
+                thread_ = std::thread(&video_decoder::decode, this, path);
+            }
+            catch (...)
+            {
+                // Thread creation failure must not escape into the render
+                // thread (terminate -> abort). thread_ was joined by stop()
+                // above, so the assignment itself cannot terminate on a
+                // joinable thread; this guards resource-exhaustion throws.
+                running_.store(false);
+                finished_.store(true);
+                return false;
+            }
             return true;
         }
 
@@ -331,6 +344,11 @@ namespace
                 finished_.store(true);
             };
 
+            // An exception escaping this thread function would call
+            // std::terminate -> abort() and kill the overlay. On failure,
+            // release the reader/COM state and mark finished instead.
+            try
+            {
             if (FAILED(MFCreateAttributes(&attributes, 3)))
             {
                 finish();
@@ -501,6 +519,11 @@ namespace
             }
 
             finish();
+            }
+            catch (...)
+            {
+                finish();
+            }
         }
 
         ID3D11Device* device_ = nullptr;

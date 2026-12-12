@@ -455,6 +455,7 @@ namespace config
 		write_int(ss, "roll_cancel_delay_ms", settings::deepwoken::roll_cancel_delay_ms);
 		write_int(ss, "roll_key", settings::deepwoken::roll_key);
 		write_bool(ss, "anim_debug", settings::deepwoken::anim_debug);
+		write_bool(ss, "parry_debug", settings::deepwoken::parry_debug);
 		ss << "    },\n";
 		ss << "    \"farm\": {\n";
 		write_bool(ss, "auto_farm", settings::deepwoken::auto_farm);
@@ -631,7 +632,7 @@ namespace config
 		settings::deepwoken::anim_cue_delay_ms = 90;
 		settings::deepwoken::anim_cue_range = 14.0f;
 		settings::deepwoken::anim_cue_facing_dot = 0.35f;
-		settings::deepwoken::anim_cue_cooldown_ms = 450;
+		settings::deepwoken::anim_cue_cooldown_ms = 120;
 		settings::deepwoken::anim_cue_baseline_ms = 1400;
 	settings::deepwoken::anim_cue_bias_ms = 0;
 	settings::deepwoken::anim_known_only = true;
@@ -683,6 +684,7 @@ namespace config
 		settings::deepwoken::roll_cancel_delay_ms = 180;
 		settings::deepwoken::roll_key = 'Q';
 		settings::deepwoken::anim_debug = false;
+		settings::deepwoken::parry_debug = false;
 		settings::deepwoken::auto_farm = false;
 		settings::deepwoken::farm_teleport = false;
 		settings::deepwoken::farm_range = 140.f;
@@ -1016,6 +1018,7 @@ namespace config
 			settings::deepwoken::roll_cancel_delay_ms = read_int(dw_combat_section, "roll_cancel_delay_ms", settings::deepwoken::roll_cancel_delay_ms);
 			settings::deepwoken::roll_key = read_int(dw_combat_section, "roll_key", settings::deepwoken::roll_key);
 			settings::deepwoken::anim_debug = read_bool(dw_combat_section, "anim_debug", settings::deepwoken::anim_debug);
+			settings::deepwoken::parry_debug = read_bool(dw_combat_section, "parry_debug", settings::deepwoken::parry_debug);
 		}
 
 		if (!dw_farm_section.empty())

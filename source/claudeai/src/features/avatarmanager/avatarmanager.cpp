@@ -86,9 +86,16 @@ void AvatarManager::requestAvatar(const std::string& userId) {
 
     std::lock_guard<std::mutex> download_lock(download_mutex);
     if (pending_downloads.find(userId) == pending_downloads.end()) {
-        pending_downloads[userId] = std::async(std::launch::async, [this, userId]() {
-            return downloadAvatarSync(userId);
-            });
+        try {
+            pending_downloads[userId] = std::async(std::launch::async, [this, userId]() {
+                return downloadAvatarSync(userId);
+                });
+        }
+        catch (...) {
+            // std::async launch failures (e.g. thread creation) must not
+            // escape into the render thread: terminate -> abort.
+            avatar_states[userId] = AvatarState::Failed;
+        }
     }
 }
 

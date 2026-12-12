@@ -36,6 +36,9 @@ struct detail_t {
 	int bounds_h = 0;
 	bool bounds_valid = false;
 	bool click_through = true;
+	// Set when Present reports DEVICE_REMOVED/RESET/HUNG; end_render then
+	// recreates the device (see render_t::recover_device).
+	bool device_lost = false;
 };
 
 class render_t {
@@ -56,7 +59,7 @@ public:
 	// Toggles click-through and topmost state based on menu visibility.
 	void apply_window_style();
 
-	bool create_device();
+	bool create_device(bool show_error = true);
 	bool create_window();
 	bool create_imgui();
 
@@ -65,6 +68,9 @@ private:
 	void destroy_device();
 	void destroy_window();
 	void destroy_imgui();
+	// Recreates swap chain + D3D11 device + ImGui DX11 backend after
+	// DEVICE_REMOVED/RESET/HUNG from Present. Render-thread only.
+	void recover_device();
 };
 
 inline std::unique_ptr<render_t> render = std::make_unique<render_t>();

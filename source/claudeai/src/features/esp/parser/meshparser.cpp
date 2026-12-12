@@ -967,7 +967,13 @@ namespace meshparser
 	{
 		while (g_running.load())
 		{
+			// An exception (e.g. std::stoi in the mesh parsers on malformed
+			// downloaded data) escaping this thread function calls
+			// std::terminate -> abort() and kills the whole process.
+			// Swallow per-task failures and keep the worker alive.
 			mesh_download_task task;
+			try
+			{
 			{
 				std::unique_lock<std::mutex> lock(g_queue_mutex);
 				g_queue_cv.wait_for(lock, std::chrono::milliseconds(100), [] {
@@ -1057,11 +1063,23 @@ namespace meshparser
 				std::lock_guard<std::mutex> pending_lock(g_pending_mutex);
 				g_pending_assets.erase(task.asset_id);
 			}
+			}
+			catch (...)
+			{
+				std::lock_guard<std::mutex> pending_lock(g_pending_mutex);
+				g_pending_assets.erase(task.asset_id);
+			}
 		}
 	}
 
 	void initialize()
 	{
+		// Serialize the check-then-spawn sequence: unsynchronized concurrent
+		// calls could reallocate g_worker_threads while joinable threads are
+		// stored in it, which calls std::terminate -> abort().
+		static std::mutex init_mutex;
+		std::lock_guard<std::mutex> lock(init_mutex);
+
 		if (g_running.load())
 			return;
 

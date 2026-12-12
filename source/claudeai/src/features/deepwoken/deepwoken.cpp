@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdarg>
 #include <cstring>
 #include <functional>
 #include <mutex>
@@ -105,15 +106,96 @@ namespace
 
 	std::FILE* anim_log_file()
 	{
-		static std::FILE* file = nullptr;
-		static bool tried = false;
-		if (!tried)
-		{
-			tried = true;
-			if (fopen_s(&file, "deepwoken-anim.log", "a") != 0)
-				file = nullptr;
-		}
+		// Magic static: initialization is thread-safe even if a future
+		// caller logs from another thread (the old tried-flag was not).
+		static std::FILE* file = []() -> std::FILE* {
+			std::FILE* f = nullptr;
+			if (fopen_s(&f, "deepwoken-anim.log", "a") != 0)
+				return nullptr;
+			return f;
+		}();
 		return file;
+	}
+
+	// -----------------------------------------------------------------
+	// auto-parry diagnostics (settings::deepwoken::parry_debug, default off)
+	// One line per cue decision / skip reason / dispatch, appended to
+	// deepwoken-parry.log next to the exe. Every line is flushed.
+	// -----------------------------------------------------------------
+	std::FILE* parry_log_file()
+	{
+		// Magic static: thread-safe one-time lazy open (the old tried-flag
+		// was a plain bool mutated without synchronization).
+		static std::FILE* file = []() -> std::FILE* {
+			char path[MAX_PATH]{};
+			DWORD len = GetModuleFileNameA(nullptr, path, MAX_PATH);
+			std::string full = "deepwoken-parry.log";
+			if (len > 0 && len < MAX_PATH)
+			{
+				std::string exe(path, len);
+				const std::size_t slash = exe.find_last_of("\\/");
+				if (slash != std::string::npos)
+					full = exe.substr(0, slash + 1) + full;
+			}
+			std::FILE* f = nullptr;
+			if (fopen_s(&f, full.c_str(), "a") != 0)
+				return nullptr;
+			return f;
+		}();
+		return file;
+	}
+
+	void parry_logf(const char* fmt, ...)
+	{
+		if (!settings::deepwoken::parry_debug)
+			return;
+		std::FILE* file = parry_log_file();
+		if (!file)
+			return;
+		std::fprintf(file, "%llu PARRY ",
+			static_cast<unsigned long long>(now_ms()));
+		va_list args;
+		va_start(args, fmt);
+		std::vfprintf(file, fmt, args);
+		va_end(args);
+		std::fprintf(file, "\n");
+		std::fflush(file);
+	}
+
+	// Same, but at most once per key per interval_ms (flood-prone skips).
+	void parry_log_throttled(const std::string& key, std::uint64_t interval_ms, const char* fmt, ...)
+	{
+		if (!settings::deepwoken::parry_debug)
+			return;
+		static std::unordered_map<std::string, std::uint64_t> last;
+		const std::uint64_t now = now_ms();
+		const auto it = last.find(key);
+		if (it != last.end() && now - it->second < interval_ms)
+			return;
+		last[key] = now;
+		std::FILE* file = parry_log_file();
+		if (!file)
+			return;
+		std::fprintf(file, "%llu PARRY ", static_cast<unsigned long long>(now));
+		va_list args;
+		va_start(args, fmt);
+		std::vfprintf(file, fmt, args);
+		va_end(args);
+		std::fprintf(file, "\n");
+		std::fflush(file);
+	}
+
+	// True when our last parry press is still inside the game's parry
+	// cooldown: a successful parry chains only for 0.3s, otherwise the next
+	// press cannot register for 1.2s. Pressing anyway is a guaranteed whiff.
+	bool parry_on_cooldown(std::uint64_t last_parry_at)
+	{
+		if (!last_parry_at)
+			return false;
+		const std::uint64_t dt = now_ms() - last_parry_at;
+		if (dt > 120000) // stale timestamp (clock/state reset)
+			return false;
+		return dt > 300 && dt < 1175;
 	}
 
 	std::string asset_id_from_block(const anim_block_t& block)
@@ -133,14 +215,65 @@ namespace
 		return text.substr(pos, end - pos);
 	}
 
-	const std::string& cached_asset_id(std::uint64_t animation)
+	// Extracts "rbxassetid://<digits>" from a candidate string, else empty.
+	std::string clean_asset_id(const std::string& s)
+	{
+		static const std::string marker = "rbxassetid://";
+		const std::size_t pos = s.find(marker);
+		if (pos == std::string::npos)
+			return {};
+		std::size_t end = pos + marker.size();
+		while (end < s.size() && std::isdigit(static_cast<unsigned char>(s[end])))
+			++end;
+		if (end == pos + marker.size())
+			return {};
+		return s.substr(pos, end - pos);
+	}
+
+	// Animation asset id for an Animation instance. Mirrors the offset
+	// dumper's extraction order: the AnimationId std::string at
+	// Misc::AnimationId is the primary source. The old code only scanned a
+	// raw 4KB block for the marker text; when the string lives on the heap
+	// (length >= 16, always true for rbxassetid:// ids) its bytes are not in
+	// that block, so the id came back empty and every cue was skipped.
+	// Empty results are NOT cached (a transient failed read must not poison
+	// an Animation address forever), and the cache is capped so a stale id
+	// cannot outlive address reuse indefinitely.
+	std::string cached_asset_id(std::uint64_t animation)
 	{
 		static std::unordered_map<std::uint64_t, std::string> cache;
 		const auto it = cache.find(animation);
 		if (it != cache.end())
 			return it->second;
-		const anim_block_t block = memory->read<anim_block_t>(animation);
-		return cache.emplace(animation, asset_id_from_block(block)).first->second;
+
+		std::string id;
+		if (Offsets::Misc::AnimationId)
+		{
+			id = clean_asset_id(memory->read_string(animation + Offsets::Misc::AnimationId));
+			if (id.empty())
+			{
+				const std::uint64_t str_ptr =
+					memory->read<std::uint64_t>(animation + Offsets::Misc::AnimationId);
+				if (str_ptr >= 0x10000 && str_ptr != animation)
+					id = clean_asset_id(memory->read_string(str_ptr));
+			}
+		}
+		if (id.empty())
+		{
+			const anim_block_t block = memory->read<anim_block_t>(animation);
+			id = clean_asset_id(asset_id_from_block(block));
+		}
+		if (id.empty())
+		{
+			parry_log_throttled("idempty", 5000,
+				"asset-id extraction FAILED animation=0x%llx (cue will be skipped)",
+				static_cast<unsigned long long>(animation));
+			return {};
+		}
+		if (cache.size() >= 8192)
+			cache.clear();
+		cache.emplace(animation, id);
+		return id;
 	}
 
 	struct active_anim_t
@@ -160,10 +293,10 @@ namespace
 	std::vector<active_anim_t> collect_tracks_in_block(std::uint64_t base,
 		std::vector<active_anim_t>& out)
 	{
-		if (base < 0x10000 || out.size() >= 8)
+		if (base < 0x10000 || out.size() >= 16)
 			return out;
 		const anim_scan_block_t block = memory->read<anim_scan_block_t>(base);
-		for (std::size_t i = 0; i + 8 <= sizeof(block.bytes) && out.size() < 8; i += 8)
+		for (std::size_t i = 0; i + 8 <= sizeof(block.bytes) && out.size() < 16; i += 8)
 		{
 			std::uint64_t track = 0;
 			std::memcpy(&track, block.bytes + i, 8);
@@ -176,9 +309,10 @@ namespace
 			if (duplicate)
 				continue;
 
-			if (rbx::instance_t(track).get_class_name() != "AnimationTrack")
-				continue;
-
+			// Cheap numeric prefilter first: most qword candidates in an 8KB
+			// scan block are not tracks, and get_class_name() costs several
+			// reads each. Validate Animation ptr + playhead/speed plausibility
+			// before any class-name read; survivors get the full class checks.
 			const std::uint64_t animation =
 				memory->read<std::uint64_t>(track + Offsets::AnimationTrack::Animation);
 			if (animation < 0x10000)
@@ -191,6 +325,8 @@ namespace
 			if (!std::isfinite(s) || std::fabs(s) > 1000.f)
 				continue;
 
+			if (rbx::instance_t(track).get_class_name() != "AnimationTrack")
+				continue;
 			if (rbx::instance_t(animation).get_class_name() != "Animation")
 				continue;
 
@@ -227,12 +363,70 @@ namespace
 			return out;
 
 		const std::uintptr_t container_off = Offsets::Animator::ActiveAnimations;
-		if (container_off && container_off != Offsets::Instance::This)
-		{
+
+		auto try_holder_at = [&](std::uintptr_t off) {
+			if (!off || off == Offsets::Instance::This)
+				return;
 			const std::uint64_t holder =
-				memory->read<std::uint64_t>(animator.address + container_off);
+				memory->read<std::uint64_t>(animator.address + off);
 			if (holder >= 0x10000 && holder != animator.address)
 				collect_tracks_in_block(holder, out);
+		};
+
+		// Persisted offset first (fast path when offsets.json is correct).
+		try_holder_at(container_off);
+
+		// Runtime structural discovery, mirroring nf-offsetdumper: the
+		// persisted ActiveAnimations value (1192 on this client) reaches a
+		// holder block with NO tracks in it - live-verified 2026-12-12 via
+		// `nf-offsetdumper --probe/--animtrack`, which instead discovered
+		// the track-bearing holder at animator+0x11f8. With only the
+		// persisted offset (and the inline-Animator fallback below, which
+		// also finds nothing - the track pointers are not inline), this
+		// function returned empty for every enemy and animation cues could
+		// never fire at all. Cache the winning field for the session; a
+		// failed discovery retries at most every 5s, never per tick.
+		static std::uintptr_t discovered_off = 0;
+		static std::uint64_t next_discovery_retry = 0;
+		if (out.empty() && discovered_off)
+			try_holder_at(discovered_off);
+		if (out.empty() && now_ms() >= next_discovery_retry)
+		{
+			next_discovery_retry = now_ms() + 5000;
+			std::size_t best_tracks = 0;
+			std::uintptr_t best_off = 0;
+			for (std::uintptr_t off = 0x10; off < 0x1400; off += 8)
+			{
+				if (off == container_off || off == discovered_off)
+					continue;
+				const std::uint64_t holder =
+					memory->read<std::uint64_t>(animator.address + off);
+				if (holder < 0x10000 || holder == animator.address)
+					continue;
+				std::vector<active_anim_t> probe;
+				collect_tracks_in_block(holder, probe);
+				if (probe.size() > best_tracks)
+				{
+					best_tracks = probe.size();
+					best_off = off;
+				}
+				if (best_tracks >= 16)
+					break;
+			}
+			if (best_off)
+			{
+				discovered_off = best_off;
+				parry_logf("anim container: persisted animator+0x%llx yielded no tracks; discovered animator+0x%llx (%zu tracks)",
+					static_cast<unsigned long long>(container_off),
+					static_cast<unsigned long long>(best_off), best_tracks);
+				try_holder_at(best_off);
+			}
+			else
+			{
+				parry_log_throttled("discovery-fail", 30000,
+					"anim container discovery found no track-bearing field (persisted=0x%llx)",
+					static_cast<unsigned long long>(container_off));
+			}
 		}
 
 		// Fallback: some builds keep the playing track pointers in the Animator
@@ -305,18 +499,24 @@ namespace
 	// -----------------------------------------------------------------
 	// input
 	// -----------------------------------------------------------------
-	void tap_vk(int vk, int hold_ms = 18)
+	// responsive=true is for time-critical queued reactions (parry/dodge):
+	// the press edge matters and a human-scale 35-85ms hold would block the
+	// worker thread and delay every other due press behind it. A short
+	// 14-30ms tap still reads as a tap (parry fires on keydown).
+	void tap_vk(int vk, int hold_ms = 18, bool responsive = false)
 	{
 		INPUT input{};
 		input.type = INPUT_KEYBOARD;
 		input.ki.wVk = static_cast<WORD>(vk);
 		input.ki.wScan = static_cast<WORD>(MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC));
-		input.ki.dwFlags = 0;
+		// Set the scan code explicitly so raw-input readers see the same key
+		// as the virtual-key path; wScan without this flag is ignored.
+		input.ki.dwFlags = input.ki.wScan ? KEYEVENTF_SCANCODE : 0;
 		SendInput(1, &input, sizeof(INPUT));
 
-		const int actual_hold = settings::deepwoken::legit_mode
-			? random_int(35, 85)
-			: hold_ms;
+		const int actual_hold = responsive
+			? (settings::deepwoken::legit_mode ? random_int(14, 30) : hold_ms)
+			: (settings::deepwoken::legit_mode ? random_int(35, 85) : hold_ms);
 		sleep_ms(actual_hold);
 
 		input.ki.dwFlags = KEYEVENTF_KEYUP;
@@ -1462,6 +1662,82 @@ namespace
 		g_pending_clicks.push_back({ right, due });
 	}
 
+	// Dispatches due queued keys/clicks. Called on EVERY worker-loop
+	// iteration (~8ms), not only at scan cadence: previously due parries
+	// were only checked inside the 85-125ms+scan-duration scan tick, so a
+	// press scheduled for the hit frame routinely landed 100-250ms late -
+	// after the hit. Worker thread only; queues are worker-local.
+	void process_pending()
+	{
+		if (g_pending.empty() && g_pending_clicks.empty())
+			return;
+
+		if (!input_allowed())
+		{
+			g_pending.clear();
+			g_pending_clicks.clear();
+			return;
+		}
+
+		const std::uint64_t now = now_ms();
+
+		for (auto it = g_pending_clicks.begin(); it != g_pending_clicks.end();)
+		{
+			if (now >= it->due)
+			{
+				if (it->right)
+					click_right(16);
+				else
+					click_left(14);
+				it = g_pending_clicks.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+
+		for (auto it = g_pending.begin(); it != g_pending.end();)
+		{
+			if (now >= it->due)
+			{
+				const std::uint64_t lateness = now - it->due;
+				tap_vk(it->vk, 16, true);
+				if (it->vk == 'F')
+				{
+					g_last_parry = now;
+					parry_logf("sent F due=%llums late=%llums",
+						static_cast<unsigned long long>(it->due),
+						static_cast<unsigned long long>(lateness));
+				}
+				else if (it->vk == dodge_key())
+				{
+					g_last_dodge = now;
+					parry_logf("sent dodge(vk=%d) due=%llums late=%llums",
+						it->vk,
+						static_cast<unsigned long long>(it->due),
+						static_cast<unsigned long long>(lateness));
+					if (settings::deepwoken::roll_cancel)
+					{
+						const int delay = settings::deepwoken::legit_mode
+							? settings::deepwoken::roll_cancel_delay_ms + random_int(-20, 45)
+							: settings::deepwoken::roll_cancel_delay_ms;
+						g_roll_cancel_at = now + static_cast<std::uint64_t>((std::max)(50, delay));
+					}
+				}
+
+				it = g_pending.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+
+		if (g_pending.size() > 16)
+			g_pending.clear();
+	}
+
 	bool is_projectile_name(const std::string& lower_name)
 	{
 		static const char* kProjectileTokens[] = {
@@ -1552,7 +1828,11 @@ namespace
 			? std::clamp(settings::deepwoken::reaction_miss_percent, 0, 40)
 			: 0;
 		if (miss_percent > 0 && random_int(0, 99) < miss_percent)
+		{
+			parry_logf("live-cue skip=miss-roll name=%s miss%%=%d",
+				name.c_str(), miss_percent);
 			return;
+		}
 
 		const int jitter = settings::deepwoken::legit_mode
 			? random_int(-(std::max)(1, settings::deepwoken::parry_jitter_ms),
@@ -1585,17 +1865,29 @@ namespace
 
 		if (lower_name.find("spikestab") != std::string::npos)
 		{
-			if (settings::deepwoken::auto_parry && !parry_blocked)
+			if (settings::deepwoken::auto_parry && !parry_blocked
+				&& !parry_on_cooldown(g_last_parry))
 			{
 				// ... and ~0.6 s for the chaser SpikeStabEff before parrying.
 				const int delay = settings::deepwoken::legit_mode ? (575 + jitter) : 600;
 				queue_action('F', delay);
+				parry_logf("live-cue queue F name=%s delay=%dms", name.c_str(), delay);
 			}
 			return;
 		}
 
-		if (settings::deepwoken::auto_parry && !parry_blocked)
+		if (settings::deepwoken::auto_parry && !parry_blocked
+			&& !parry_on_cooldown(g_last_parry))
+		{
 			queue_action('F', settings::deepwoken::parry_delay_ms + jitter);
+			parry_logf("live-cue queue F name=%s delay=%dms",
+				name.c_str(), settings::deepwoken::parry_delay_ms + jitter);
+		}
+		else if (settings::deepwoken::auto_parry)
+		{
+			parry_logf("live-cue skip=%s name=%s",
+				parry_blocked ? "break-guard" : "parry-cd", name.c_str());
+		}
 
 		if (settings::deepwoken::auto_dodge && random_int(0, 3) == 0)
 			queue_action(dodge_key(), settings::deepwoken::dodge_delay_ms + jitter);
@@ -1608,6 +1900,9 @@ namespace
 	{
 		std::uint64_t first_seen{ 0 };
 		std::uint64_t last_seen{ 0 };
+		std::string id{};      // clip currently bound to this track pointer
+		float last_time{ 0.f }; // playhead at previous observation
+		bool has_time{ false };
 	};
 
 	struct cue_state_t
@@ -1619,19 +1914,25 @@ namespace
 		std::unordered_map<std::string, std::uint64_t> baseline;
 	};
 
-	bool enemy_faces_local(const deepwoken::entity_t& e,
-		const math::vector3& local, float min_dot)
+	// 1.0 = facing the local player head-on, -1.0 = facing away.
+	// Returns 1.0 when facing data is unavailable (fail-open).
+	float enemy_facing_dot(const deepwoken::entity_t& e, const math::vector3& local)
 	{
 		if (!e.facing_valid)
-			return true;
+			return 1.f;
 		const float tx = local.x - e.position.x;
 		const float tz = local.z - e.position.z;
 		const float tlen = std::sqrt(tx * tx + tz * tz);
 		const float flen = std::sqrt(e.facing.x * e.facing.x + e.facing.z * e.facing.z);
 		if (tlen < 0.001f || flen < 0.001f)
-			return true;
-		const float dot = (tx * e.facing.x + tz * e.facing.z) / (tlen * flen);
-		return dot >= min_dot;
+			return 1.f;
+		return (tx * e.facing.x + tz * e.facing.z) / (tlen * flen);
+	}
+
+	bool enemy_faces_local(const deepwoken::entity_t& e,
+		const math::vector3& local, float min_dot)
+	{
+		return enemy_facing_dot(e, local) >= min_dot;
 	}
 
 	// Reacts to *new* animation tracks on nearby enemies. It learns which clips
@@ -1650,7 +1951,7 @@ namespace
 		const std::uint64_t baseline_ms = static_cast<std::uint64_t>(
 			std::clamp(settings::deepwoken::anim_cue_baseline_ms, 300, 6000));
 		const std::uint64_t cooldown_ms = static_cast<std::uint64_t>(
-			std::clamp(settings::deepwoken::anim_cue_cooldown_ms, 100, 3000));
+			std::clamp(settings::deepwoken::anim_cue_cooldown_ms, 50, 3000));
 		const float max_range = std::clamp(settings::deepwoken::anim_cue_range, 3.f, 60.f);
 
 		for (const deepwoken::entity_t& e : s.mobs)
@@ -1658,7 +1959,14 @@ namespace
 			if (!e.has_humanoid || e.distance < 0.6f || e.distance > max_range)
 				continue;
 			if (!enemy_faces_local(e, s.local_position, settings::deepwoken::anim_cue_facing_dot))
+			{
+				parry_log_throttled("facing:" + e.name, 3000,
+					"skip=facing enemy=%s d=%.1f dot=%.2f need>=%.2f",
+					e.name.c_str(), e.distance,
+					enemy_facing_dot(e, s.local_position),
+					settings::deepwoken::anim_cue_facing_dot);
 				continue;
+			}
 
 			const std::vector<active_anim_t> anims = read_active_animations(e.instance);
 			cue_state_t& st = states[e.instance.address];
@@ -1667,24 +1975,66 @@ namespace
 			st.last_touch = now;
 
 			std::unordered_set<std::uint64_t> present;
+			// Tracks that started (or restarted) a clip this tick. A swing is
+			// a newly seen track, a different clip on a reused track pointer,
+			// OR the same clip replayed (playhead jumps back near zero). The
+			// old code only accepted "track pointer first seen ever", so any
+			// pooled/replayed AnimationTrack - i.e. every repeat swing and
+			// every combo follow-up - was invisible forever.
+			std::unordered_map<std::uint64_t, bool> fresh;
 			for (const active_anim_t& a : anims)
 			{
 				if (a.id.empty() || a.track == 0)
+				{
+					if (a.track)
+						parry_log_throttled("idempty-track", 5000,
+							"track with empty asset id enemy=%s track=0x%llx t=%.2f",
+							e.name.c_str(), static_cast<unsigned long long>(a.track), a.time);
 					continue;
+				}
 				present.insert(a.track);
 
+				bool is_new = false;
 				auto it = st.tracks.find(a.track);
 				if (it == st.tracks.end())
-					it = st.tracks.emplace(a.track, cue_track_t{ now, now }).first;
-				else
-					it->second.last_seen = now;
+				{
+					it = st.tracks.emplace(a.track, cue_track_t{}).first;
+					is_new = true;
+				}
+				else if (it->second.id != a.id)
+				{
+					// Track pointer reused for a different clip.
+					is_new = true;
+				}
+				else if (a.playing && it->second.has_time
+					&& a.time < it->second.last_time - 0.08f && a.time <= 0.75f)
+				{
+					// Same clip replayed: playhead reset. This is how combos
+					// (slash2, slash3, repeat M1) re-trigger on one track.
+					is_new = true;
+				}
 
+				cue_track_t& tr = it->second;
+				if (is_new)
+					tr.first_seen = now;
+				tr.last_seen = now;
+				tr.id = a.id;
+				tr.last_time = a.time;
+				tr.has_time = true;
+				fresh[a.track] = is_new;
+
+				// Known table clips are attacks by definition; never let the
+				// locomotion baseline swallow them (a long windup > baseline
+				// window, or a reused track pointer, used to poison an id
+				// permanently for this enemy).
+				if (deepwoken::find_attack_anim(a.id))
+					continue;
 				// Looped clips are idle/walk/run by definition, so they are
 				// locomotion immediately instead of after the learning window.
 				if (a.looped)
 					st.baseline[a.id] = now;
 				// A track that keeps playing is also locomotion/idle.
-				else if (now - it->second.first_seen >= baseline_ms)
+				else if (now - tr.first_seen >= baseline_ms)
 					st.baseline[a.id] = now;
 			}
 
@@ -1700,10 +2050,18 @@ namespace
 				}
 			}
 
+			// Milliseconds of clip already elapsed, at the clip's own speed.
+			auto elapsed_ms_of = [](const active_anim_t& a) {
+				const float sp = (a.speed > 0.05f && a.speed < 20.f) ? a.speed : 1.f;
+				return std::clamp(static_cast<int>(a.time / sp * 1000.f), 0, 900);
+			};
+
 			bool cue = false;
 			std::string cue_ids;
 			const deepwoken::anim_time_t* cue_hit = nullptr;
 			float cue_progress_s = 0.f;
+			float cue_speed = 1.f;
+			int cue_remaining_ms = 0;
 			if (now - st.first_obs >= 700)
 			{
 				for (const active_anim_t& a : anims)
@@ -1712,18 +2070,19 @@ namespace
 					if (a.id.empty() || (any_playing && !a.playing) || a.looped
 						|| a.time > 0.75f)
 						continue;
-					const auto it = st.tracks.find(a.track);
-					if (it == st.tracks.end() || it->second.first_seen != now)
+					const auto fit = fresh.find(a.track);
+					if (fit == fresh.end() || !fit->second)
 						continue;
-					if (st.baseline.find(a.id) != st.baseline.end())
+					const deepwoken::anim_time_t* hit = deepwoken::find_attack_anim(a.id);
+					// Baseline (locomotion learning) never suppresses a known
+					// attack clip; it only filters unknown fluff clips.
+					if (!hit && st.baseline.find(a.id) != st.baseline.end())
 						continue;
 					cue = true;
 					cue_ids += " ";
 					cue_ids += a.id;
 
-					// Known attack clips carry a calibrated hit delay, so prefer
-					// the slowest one when several fire in the same tick.
-					if (const deepwoken::anim_time_t* hit = deepwoken::find_attack_anim(a.id))
+					if (hit)
 					{
 						if (hit->label && *hit->label)
 						{
@@ -1731,13 +2090,20 @@ namespace
 							cue_ids += hit->label;
 							cue_ids += ")";
 						}
-						if (!cue_hit || hit->delay_ms > cue_hit->delay_ms)
+						// Several clips starting in one tick: react to the one
+						// whose hit lands soonest (delay minus elapsed), not
+						// the slowest. The old code preferred the maximum
+						// delay, i.e. the latest possible press.
+						const int tuned = hit->delay_ms >= 0
+							? hit->delay_ms
+							: settings::deepwoken::anim_cue_delay_ms;
+						const int remaining = tuned - elapsed_ms_of(a);
+						if (!cue_hit || remaining < cue_remaining_ms)
 						{
 							cue_hit = hit;
-							// The table delay is measured from clip start; our
-							// detection can be slightly late, so subtract the
-							// playhead that already elapsed.
 							cue_progress_s = a.time;
+							cue_speed = a.speed;
+							cue_remaining_ms = remaining;
 						}
 					}
 				}
@@ -1751,9 +2117,20 @@ namespace
 					++it;
 			}
 
-			if (!cue || now - st.last_cue < cooldown_ms)
+			if (!cue)
 				continue;
-			st.last_cue = now;
+			if (st.last_cue && now - st.last_cue < cooldown_ms)
+			{
+				parry_logf("skip=cue-cooldown enemy=%s ids=%s age=%llums",
+					e.name.c_str(), cue_ids.c_str(),
+					static_cast<unsigned long long>(now - st.last_cue));
+				continue;
+			}
+			// last_cue is only stamped when an action is actually queued
+			// below; stamping it here used to consume the cooldown even when
+			// a later gate (unknown-id, range, miss roll, break guard)
+			// dropped the reaction, and with the old first-seen logic the
+			// swing could never be re-cued.
 
 			if (std::FILE* file = anim_log_file())
 			{
@@ -1764,36 +2141,62 @@ namespace
 			}
 
 			if (!settings::deepwoken::auto_parry && !settings::deepwoken::auto_dodge)
+			{
+				parry_logf("skip=no-auto-parry/dodge enemy=%s d=%.1f ids=%s",
+					e.name.c_str(), e.distance, cue_ids.c_str());
 				continue;
+			}
 
 			// Unknown clips are usually fluff, taunts or new moves; unless the
 			// user opts in they should not trigger a blind parry.
 			if (!cue_hit && settings::deepwoken::anim_known_only)
+			{
+				parry_logf("skip=unknown-id enemy=%s d=%.1f ids=%s known_only=1",
+					e.name.c_str(), e.distance, cue_ids.c_str());
 				continue;
+			}
 
 			// Every table entry carries the distance its timing was tuned for.
 			if (cue_hit && cue_hit->range > 0
 				&& e.distance > static_cast<float>(cue_hit->range))
+			{
+				parry_logf("skip=range enemy=%s d=%.1f > table_range=%d ids=%s",
+					e.name.c_str(), e.distance, cue_hit->range, cue_ids.c_str());
 				continue;
+			}
 
 			if (settings::deepwoken::legit_mode)
 			{
 				const int miss = std::clamp(settings::deepwoken::reaction_miss_percent, 0, 40);
 				if (miss > 0 && random_int(0, 99) < miss)
+				{
+					parry_logf("skip=miss-roll enemy=%s miss%%=%d ids=%s",
+						e.name.c_str(), miss, cue_ids.c_str());
 					continue;
+				}
 			}
 
 			bool parry_blocked = false;
+			float break_ratio = 0.f;
+			bool break_read = false;
 			if (settings::deepwoken::break_guard)
 			{
-				float ratio = 0.f;
-				if (break_meter_ratio(ratio)
-					&& ratio * 100.f >= static_cast<float>(settings::deepwoken::break_guard_percent))
-					parry_blocked = true;
+				if (break_meter_ratio(break_ratio))
+				{
+					break_read = true;
+					if (break_ratio * 100.f >= static_cast<float>(settings::deepwoken::break_guard_percent))
+						parry_blocked = true;
+				}
 			}
+			if (parry_blocked)
+				parry_logf("parry=blocked-by-break-guard enemy=%s break=%.0f%% ids=%s",
+					e.name.c_str(), break_ratio * 100.f, cue_ids.c_str());
 
-			const int jitter = settings::deepwoken::legit_mode
-				? random_int(0, (std::max)(1, settings::deepwoken::parry_jitter_ms)) : 0;
+			// Symmetric jitter: the old 0..+jitter roll could only ever press
+			// LATE relative to the calibrated hit time.
+			const int jitter_cap = settings::deepwoken::legit_mode
+				? (std::max)(1, settings::deepwoken::parry_jitter_ms) : 0;
+			const int jitter = jitter_cap ? random_int(-jitter_cap, jitter_cap) : 0;
 			const int bias = std::clamp(settings::deepwoken::anim_cue_bias_ms, -300, 500);
 
 			int parry_ms = settings::deepwoken::anim_cue_delay_ms + jitter;
@@ -1809,8 +2212,12 @@ namespace
 				const int tuned = cue_hit->delay_ms >= 0
 					? cue_hit->delay_ms
 					: settings::deepwoken::anim_cue_delay_ms;
+				// Playhead already elapsed, at the clip's own speed (a
+				// slowed/speeded track reaches its hit earlier/later in
+				// wall-clock time than raw TimePosition suggests).
+				const float sp = (cue_speed > 0.05f && cue_speed < 20.f) ? cue_speed : 1.f;
 				const int elapsed = std::clamp(
-					static_cast<int>(cue_progress_s * 1000.f), 0, 900);
+					static_cast<int>(cue_progress_s / sp * 1000.f), 0, 900);
 				parry_ms = tuned - elapsed + bias + jitter;
 				dodge_ms = tuned - elapsed + bias + jitter;
 
@@ -1840,10 +2247,33 @@ namespace
 				std::fflush(file);
 			}
 
-			if (want_parry && !parry_blocked)
+			// Own parry cooldown: presses inside (0.3s chain, 1.2s CD) cannot
+			// register in game, so queueing one only wastes the swing's slot.
+			const bool on_parry_cd = want_parry && parry_on_cooldown(g_last_parry);
+			if (on_parry_cd)
+				parry_logf("skip=parry-cd enemy=%s last_parry_age=%llums ids=%s",
+					e.name.c_str(),
+					static_cast<unsigned long long>(now - g_last_parry), cue_ids.c_str());
+
+			const bool do_parry = want_parry && !parry_blocked && !on_parry_cd;
+			parry_logf("decision enemy=%s d=%.1f dot=%.2f ids=%s known=%s tuned=%dms progress=%.2fs speed=%.2f bias=%d jitter=%d -> parry=%dms dodge=%dms queueF=%d queueDodge=%d break=%s%.0f%%",
+				e.name.c_str(), e.distance,
+				enemy_facing_dot(e, s.local_position), cue_ids.c_str(),
+				cue_hit ? (cue_hit->label && *cue_hit->label ? cue_hit->label : cue_hit->id) : "none",
+				cue_hit ? cue_hit->delay_ms : -1, cue_progress_s, cue_speed, bias, jitter,
+				parry_ms, dodge_ms, do_parry ? 1 : 0, want_dodge ? 1 : 0,
+				break_read ? "" : "unread/", break_ratio * 100.f);
+
+			if (do_parry)
+			{
 				queue_action('F', parry_ms);
+				st.last_cue = now;
+			}
 			if (want_dodge)
+			{
 				queue_action(dodge_key(), dodge_ms);
+				st.last_cue = now;
+			}
 		}
 
 		for (auto it = states.begin(); it != states.end();)
@@ -2020,22 +2450,10 @@ namespace
 			return;
 		}
 
-		// Delayed clicks queued by cue reactions (air counter / uppercut / feint).
-		for (auto it = g_pending_clicks.begin(); it != g_pending_clicks.end();)
-		{
-			if (now >= it->due)
-			{
-				if (it->right)
-					click_right(16);
-				else
-					click_left(14);
-				it = g_pending_clicks.erase(it);
-			}
-			else
-			{
-				++it;
-			}
-		}
+		// Due queued clicks/keys are dispatched by process_pending() on every
+		// worker-loop iteration; see there. (Previously dispatched only here,
+		// i.e. once per scan tick, which made parry timing miss by up to a
+		// full scan period plus scan duration.)
 
 		// --- roll cancel ------------------------------------------------
 		if (settings::deepwoken::roll_cancel)
@@ -2177,36 +2595,7 @@ namespace
 			}
 		}
 
-		// Process queued cue reactions.
-		for (auto it = g_pending.begin(); it != g_pending.end();)
-		{
-			if (now >= it->due)
-			{
-				tap_vk(it->vk, 16);
-				if (it->vk == 'F')
-					g_last_parry = now;
-				else if (it->vk == dodge_key())
-				{
-					g_last_dodge = now;
-					if (settings::deepwoken::roll_cancel)
-					{
-						const int delay = settings::deepwoken::legit_mode
-							? settings::deepwoken::roll_cancel_delay_ms + random_int(-20, 45)
-							: settings::deepwoken::roll_cancel_delay_ms;
-						g_roll_cancel_at = now + static_cast<std::uint64_t>((std::max)(50, delay));
-					}
-				}
-
-				it = g_pending.erase(it);
-			}
-			else
-			{
-				++it;
-			}
-		}
-
-		if (g_pending.size() > 16)
-			g_pending.clear();
+		// Queued cue reactions: dispatched by process_pending() (see above).
 
 		// Attack / farm.
 		const bool wants_attack = settings::deepwoken::auto_attack || settings::deepwoken::auto_farm;
@@ -2837,16 +3226,55 @@ namespace deepwoken
 
 		while (true)
 		{
+			// A C++ exception escaping this detached thread function calls
+			// std::terminate -> abort() and kills the whole overlay. The
+			// scan/cue paths operate on untrusted game memory, so guard the
+			// whole iteration: drop mouse buttons, breathe, retry next tick.
+			try
+			{
 			if (!active())
 			{
 				mouse_left_up();
 				mouse_right_up();
 				g_pending_clicks.clear();
+				g_pending.clear(); // stale presses must not fire on re-activation
 				sleep_ms(750);
 				continue;
 			}
 
 			enforce_safe_mode();
+
+			// Parry-debug enable edge: one header line with the effective
+			// settings, so a returned log shows what was actually on.
+			{
+				static bool was_parry_debug = false;
+				if (settings::deepwoken::parry_debug && !was_parry_debug)
+				{
+					parry_logf("enabled auto_parry=%d auto_dodge=%d anim_cues=%d known_only=%d cue_cooldown=%dms bias=%dms fallback_delay=%dms range=%.1f facing_dot=%.2f safe=%d legit=%d miss%%=%d break_guard=%d@%d%% require_fg=%d anim_container_off=0x%llx",
+						settings::deepwoken::auto_parry ? 1 : 0,
+						settings::deepwoken::auto_dodge ? 1 : 0,
+						settings::deepwoken::anim_cues ? 1 : 0,
+						settings::deepwoken::anim_known_only ? 1 : 0,
+						settings::deepwoken::anim_cue_cooldown_ms,
+						settings::deepwoken::anim_cue_bias_ms,
+						settings::deepwoken::anim_cue_delay_ms,
+						settings::deepwoken::anim_cue_range,
+						settings::deepwoken::anim_cue_facing_dot,
+						settings::deepwoken::safe_mode ? 1 : 0,
+						settings::deepwoken::legit_mode ? 1 : 0,
+						settings::deepwoken::reaction_miss_percent,
+						settings::deepwoken::break_guard ? 1 : 0,
+						settings::deepwoken::break_guard_percent,
+						settings::deepwoken::require_foreground ? 1 : 0,
+						static_cast<unsigned long long>(Offsets::Animator::ActiveAnimations));
+				}
+				was_parry_debug = settings::deepwoken::parry_debug;
+			}
+
+			// Dispatch due reactions every iteration (~8ms), independent of
+			// scan cadence, so press times track their scheduled due time.
+			process_pending();
+
 			movement_tick();
 			world_tick();
 
@@ -2862,16 +3290,35 @@ namespace deepwoken
 					}
 
 					animation_cue_tick(working);
+					// Zero-delay reactions queued by the cue tick dispatch now,
+					// not at the next loop iteration.
+					process_pending();
 					automation_tick(working);
 					aim_tick(working);
 					defense_tick(working);
 					animation_tick(working);
 				}
 
-				next_scan = now + random_int(85, 125);
+				// Reaction-relevant modes scan tighter: detection latency is
+				// bounded by the scan period, and many table delays are
+				// 250-400ms. The playhead subtraction in the cue tick removes
+				// already-elapsed clip time, but a tick that runs after the
+				// clip (or its hit) has passed cannot recover it.
+				const bool parry_relevant = settings::deepwoken::auto_parry
+					|| settings::deepwoken::auto_dodge;
+				next_scan = now + (parry_relevant
+					? random_int(25, 45)
+					: random_int(85, 125));
 			}
 
 			sleep_ms(8);
+			}
+			catch (...)
+			{
+				mouse_left_up();
+				mouse_right_up();
+				sleep_ms(50);
+			}
 		}
 	}
 
@@ -2942,7 +3389,15 @@ namespace deepwoken
 				ImGui::TextDisabled("External combat - reads Workspace.Live, sends input only");
 				ImGui::Separator();
 
-				ImAdd::CheckBox("Auto Parry", &settings::deepwoken::auto_parry);
+				{
+					const bool was_auto_parry = settings::deepwoken::auto_parry;
+					ImAdd::CheckBox("Auto Parry", &settings::deepwoken::auto_parry);
+					// Animation reactions are the calibrated path; enabling
+					// Auto Parry implies Animation Cues (checkbox below stays
+					// the visible OFF switch - the user can turn it back off).
+					if (!was_auto_parry && settings::deepwoken::auto_parry)
+						settings::deepwoken::anim_cues = true;
+				}
 				if (settings::deepwoken::auto_parry)
 				{
 					ImAdd::SliderInt("Parry Delay", &settings::deepwoken::parry_delay_ms, 0, 800, "%d ms");
@@ -2993,8 +3448,14 @@ namespace deepwoken
 						ImGui::SetTooltip("Used only for clips that are not in the timing table.");
 
 					ImAdd::SliderFloat("Anim Cue Range", &settings::deepwoken::anim_cue_range, 3.f, 40.f, "%.0f");
-					ImAdd::SliderInt("Anim Cue Cooldown", &settings::deepwoken::anim_cue_cooldown_ms, 100, 1500, "%d ms");
+					ImAdd::SliderInt("Anim Cue Cooldown", &settings::deepwoken::anim_cue_cooldown_ms, 50, 1500, "%d ms");
 				}
+
+				ImAdd::CheckBox("Parry Debug Log", &settings::deepwoken::parry_debug);
+				ImGui::SameLine();
+				ImGui::TextDisabled("(?)");
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("Logs every auto-parry decision and skip reason to deepwoken-parry.log next to NIGHTFALL.exe. Enable for a test fight, then send the log back.");
 
 				ImAdd::CheckBox("Animation Telemetry", &settings::deepwoken::anim_debug);
 				ImGui::SameLine();

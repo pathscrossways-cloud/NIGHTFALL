@@ -49,12 +49,17 @@ namespace helper
 #include "3d/parsers/obj_parser.hpp"
 #include "3d/texture/texture_cache.hpp"
 #include <features/avatarmanager/avatarmanager.h>
+#include <menu/splash/splash.h>
 #include <wallcheck/wallcheck.h>
 #include <menu/rardar/radar.h>
 #include <gamesupport/gamesupport.h>
 #include <gamesupport/LumberTycoon2/lt2.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+// Defined further below (after create_device); declared here so the
+// resize/device-recovery paths above it can query backend state.
+extern bool imgui_initialized;
 
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -278,6 +283,7 @@ bool render_t::update_bounds()
 
 	if (moved)
 	{
+		bool resize_ok = true;
 		if (detail->swap_chain && detail->device_context)
 		{
 			detail->device_context->OMSetRenderTargets(0, nullptr, nullptr);
@@ -287,19 +293,37 @@ bool render_t::update_bounds()
 				detail->render_target_view = nullptr;
 			}
 
+			// Standard DX11 resize pairing: invalidate the ImGui backend's
+			// device objects before ResizeBuffers, recreate them after.
+			if (imgui_initialized)
+				ImGui_ImplDX11_InvalidateDeviceObjects();
+
 			const HRESULT resized = detail->swap_chain->ResizeBuffers(0,
 				static_cast<UINT>(width), static_cast<UINT>(height), DXGI_FORMAT_UNKNOWN, 0);
-			if (FAILED(resized))
+			resize_ok = SUCCEEDED(resized);
+			if (!resize_ok)
+			{
 				std::printf("[overlay] ResizeBuffers failed (0x%08lx)\n", static_cast<unsigned long>(resized));
+				if (resized == DXGI_ERROR_DEVICE_REMOVED || resized == DXGI_ERROR_DEVICE_RESET)
+					detail->device_lost = true;
+			}
 
-			// Recreate the render target even when the resize failed so we keep
-			// rendering into whatever buffer the swap chain still exposes.
 			ID3D11Texture2D* back_buffer{ nullptr };
 			if (SUCCEEDED(detail->swap_chain->GetBuffer(0, IID_PPV_ARGS(&back_buffer))) && back_buffer)
 			{
-				detail->device->CreateRenderTargetView(back_buffer, nullptr, &detail->render_target_view);
+				if (FAILED(detail->device->CreateRenderTargetView(back_buffer, nullptr, &detail->render_target_view)))
+					resize_ok = false;
 				back_buffer->Release();
 			}
+			else if (resize_ok)
+			{
+				// Resize claimed success but exposed no back buffer: do not
+				// present into a target we do not have.
+				resize_ok = false;
+			}
+
+			if (imgui_initialized && detail->device && detail->device_context)
+				ImGui_ImplDX11_CreateDeviceObjects();
 		}
 
 		SetWindowPos(detail->window, HWND_TOPMOST, top_left.x, top_left.y, width, height,
@@ -309,7 +333,10 @@ bool render_t::update_bounds()
 		detail->bounds_y = top_left.y;
 		detail->bounds_w = width;
 		detail->bounds_h = height;
-		detail->bounds_valid = true;
+		// Only a successful resize leaves bounds valid. On failure this
+		// stays false so the next frame retries (and end_render skips
+		// Present instead of presenting a stale/zero-size target).
+		detail->bounds_valid = resize_ok;
 	}
 	else if (!IsWindowVisible(detail->window))
 	{
@@ -338,7 +365,7 @@ void render_t::apply_window_style()
 		SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 }
 
-bool render_t::create_device()
+bool render_t::create_device(bool show_error)
 {
 	DXGI_SWAP_CHAIN_DESC swap_chain_desc{};
 
@@ -396,9 +423,13 @@ bool render_t::create_device()
 		);
 	}
 
-	if (result != S_OK)
+	if (result != S_OK || !detail->swap_chain || !detail->device)
 	{
-		MessageBoxA(nullptr, "This software can not run on your computer.", "Critical Problem", MB_ICONERROR | MB_OK);
+		// The outputs may be null here; dereferencing swap_chain would crash.
+		// show_error=false during throttled recovery retries (no modal spam).
+		if (show_error)
+			MessageBoxA(nullptr, "This software can not run on your computer.", "Critical Problem", MB_ICONERROR | MB_OK);
+		return false;
 	}
 
 	ID3D11Texture2D* back_buffer{ nullptr };
@@ -545,10 +576,10 @@ bool render_t::create_imgui()
 
 void render_t::destroy_device()
 {
-	if (detail->render_target_view) detail->render_target_view->Release();
-	if (detail->swap_chain) detail->swap_chain->Release();
-	if (detail->device_context) detail->device_context->Release();
-	if (detail->device) detail->device->Release();
+	if (detail->render_target_view) { detail->render_target_view->Release(); detail->render_target_view = nullptr; }
+	if (detail->swap_chain) { detail->swap_chain->Release(); detail->swap_chain = nullptr; }
+	if (detail->device_context) { detail->device_context->Release(); detail->device_context = nullptr; }
+	if (detail->device) { detail->device->Release(); detail->device = nullptr; }
 }
 
 void render_t::destroy_window()
@@ -644,19 +675,95 @@ void render_t::end_render()
 	ImGui::Render();
 
 	float clear_color[4]{ 0, 0, 0, 0 };
-	if (detail->render_target_view)
+	if (detail->render_target_view && detail->device_context)
 	{
 		detail->device_context->OMSetRenderTargets(1, &detail->render_target_view, nullptr);
 		detail->device_context->ClearRenderTargetView(detail->render_target_view, clear_color);
 		ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 	}
-	else
+	else if (detail->device_context)
 	{
 		detail->device_context->OMSetRenderTargets(0, nullptr, nullptr);
 	}
 
-	if (detail->swap_chain)
-		detail->swap_chain->Present(settings::menu::vsync ? 1 : 0, 0);
+	// A lost device is recreated between frames (throttled inside).
+	if (detail->device_lost)
+	{
+		recover_device();
+		return;
+	}
+
+	// Never Present with no/invalid target: bounds_valid is false while
+	// Roblox is hidden/minimized or a resize is still retrying, and
+	// Presenting then only earns DXGI_STATUS_OCCLUDED / INVALID_CALL spin.
+	if (!detail->swap_chain || !detail->bounds_valid)
+		return;
+
+	const HRESULT presented = detail->swap_chain->Present(settings::menu::vsync ? 1 : 0, 0);
+	if (presented == DXGI_STATUS_OCCLUDED)
+	{
+		// Occluded (alt-tabbed behind a fullscreen app, minimized, ...):
+		// nothing to show; back off instead of busy Presenting.
+		std::this_thread::sleep_for(std::chrono::milliseconds(16));
+	}
+	else if (presented == DXGI_ERROR_DEVICE_REMOVED || presented == DXGI_ERROR_DEVICE_RESET
+		|| presented == DXGI_ERROR_DEVICE_HUNG)
+	{
+		std::printf("[overlay] Present failed (0x%08lx); device will be recreated\n",
+			static_cast<unsigned long>(presented));
+		detail->device_lost = true;
+	}
+}
+
+void render_t::recover_device()
+{
+	static auto next_attempt = std::chrono::steady_clock::time_point{};
+	const auto now = std::chrono::steady_clock::now();
+	if (now < next_attempt)
+		return;
+	next_attempt = now + std::chrono::milliseconds(500);
+
+	std::printf("[overlay] recreating D3D11 device...\n");
+
+	// Drop everything that holds device/context pointers first: the avatar
+	// manager owns refs, the splash decoder holds raw (non-AddRef'd) ones.
+	if (g_avatar_manager)
+		g_avatar_manager.reset();
+	splash::shutdown();
+
+	if (imgui_initialized)
+	{
+		ImGui_ImplDX11_Shutdown();
+		imgui_initialized = false;
+	}
+
+	destroy_device();
+	detail->bounds_valid = false;
+	detail->bounds_x = -1;
+	detail->bounds_y = -1;
+	detail->bounds_w = 0;
+	detail->bounds_h = 0;
+
+	if (!create_device(false))
+	{
+		// device_lost stays set; end_render retries via the throttle above.
+		std::printf("[overlay] device recreation failed; will retry\n");
+		return;
+	}
+
+	if (!ImGui_ImplDX11_Init(detail->device, detail->device_context))
+	{
+		std::printf("[overlay] ImGui DX11 backend re-init failed; will retry\n");
+		destroy_device();
+		return;
+	}
+	imgui_initialized = true;
+
+	g_avatar_manager = std::make_unique<AvatarManager>(detail->device, detail->device_context);
+	splash::initialize(detail->device, detail->device_context);
+
+	detail->device_lost = false;
+	std::printf("[overlay] device recreated\n");
 }
 
 void render_t::render_menu()

@@ -93,7 +93,11 @@ std::string memory_t::read_string(std::uint64_t address)
     std::int32_t string_length = read<std::int32_t>(address + 0x10);
     std::uint64_t string_address = (string_length >= 16) ? read<std::uint64_t>(address) : address;
 
-    if (string_length == 0 || string_length > 255)
+    // Reject negative lengths too: the length comes from (possibly garbage)
+    // foreign memory, and a negative value would convert to a huge size_t
+    // in the vector allocation below and throw std::length_error in a
+    // worker thread, which terminates the whole process via abort().
+    if (string_length <= 0 || string_length > 255)
     {
         return "Unknown";
     }

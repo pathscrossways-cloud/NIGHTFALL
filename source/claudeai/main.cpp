@@ -4,10 +4,102 @@
 #include <Offsets/SelfUpdate.hpp>
 #include <features/config/config.h>
 #include <cstring>
+#include <exception>
 #include <filesystem>
+
+#include <dbghelp.h>
+#pragma comment(lib, "dbghelp.lib")
+
+// ---------------------------------------------------------------------------
+// Crash diagnostics: write a minidump next to the exe on any unhandled
+// exception / terminate / abort (e.g. nightfall-crash-20261212-115407.dmp).
+// Installed as the very first thing in main(), before any worker thread is
+// spawned. Best-effort only: if dump creation fails for any reason the
+// process still terminates through the normal path (WER), nothing changes.
+// ---------------------------------------------------------------------------
+namespace
+{
+    volatile LONG g_dump_written = 0;
+
+    // No C++ objects with destructors in this function: it uses __try/__except.
+    void write_minidump_impl(EXCEPTION_POINTERS* info)
+    {
+        if (InterlockedExchange(&g_dump_written, 1) != 0)
+            return;
+
+        __try
+        {
+            char path[1024]{};
+            DWORD len = GetModuleFileNameA(nullptr, path, static_cast<DWORD>(sizeof(path)));
+            DWORD pos = 0;
+            if (len > 0 && len < sizeof(path))
+            {
+                pos = len;
+                while (pos > 0 && path[pos - 1] != '\\' && path[pos - 1] != '/')
+                    --pos;
+            }
+            if (pos > sizeof(path) - 48)
+                return;
+
+            SYSTEMTIME st{};
+            GetLocalTime(&st);
+            const int written = wsprintfA(path + pos,
+                "nightfall-crash-%04u%02u%02u-%02u%02u%02u.dmp",
+                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+            if (written <= 0)
+                return;
+
+            HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+                return;
+
+            MINIDUMP_EXCEPTION_INFORMATION mei{};
+            mei.ThreadId = GetCurrentThreadId();
+            mei.ClientPointers = FALSE;
+            mei.ExceptionPointers = info;
+
+            MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
+                static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithHandleData),
+                info ? &mei : nullptr, nullptr, nullptr);
+            CloseHandle(file);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+        }
+    }
+
+    LONG WINAPI crash_filter(EXCEPTION_POINTERS* info)
+    {
+        write_minidump_impl(info);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    void crash_terminate_handler()
+    {
+        CONTEXT ctx{};
+        RtlCaptureContext(&ctx);
+        EXCEPTION_RECORD rec{};
+        rec.ExceptionCode = 0xE0000001; // marker: std::terminate path
+        EXCEPTION_POINTERS ep{};
+        ep.ExceptionRecord = &rec;
+        ep.ContextRecord = &ctx;
+        write_minidump_impl(&ep);
+        // Returning lets std::terminate proceed to abort(), which raises the
+        // fast-fail; the once-guard above keeps that from dumping twice.
+    }
+
+    void install_crash_handler()
+    {
+        SetUnhandledExceptionFilter(crash_filter);
+        std::set_terminate(crash_terminate_handler);
+    }
+}
 
 int main(int argc, char** argv)
 {
+    install_crash_handler();
+
     // Match the display's real pixel grid so the overlay lines up with the
     // Roblox window on scaled (125%/150%/...) monitors instead of being
     // bitmap-stretched and blurry.

@@ -359,7 +359,7 @@ namespace settings
 		inline int  anim_cue_delay_ms{ 90 };
 		inline float anim_cue_range{ 14.0f };
 		inline float anim_cue_facing_dot{ 0.35f };
-		inline int  anim_cue_cooldown_ms{ 450 };
+		inline int  anim_cue_cooldown_ms{ 120 };
 		inline int  anim_cue_baseline_ms{ 1400 };
 		inline int  anim_cue_bias_ms{ 0 };       // shifts the calibrated table timing
 		inline bool anim_known_only{ true };     // only react to clips in the timing table
@@ -462,6 +462,10 @@ namespace settings
 		// playing animation asset ids / playheads to deepwoken-anim.log so
 		// attack animations can be mapped to timing. Sends no input.
 		inline bool anim_debug{ false };
+
+		// Per-cue auto-parry diagnostics (decision + skip reason per cue).
+		// Writes deepwoken-parry.log next to the exe. Default off.
+		inline bool parry_debug{ false };
 
 		// --- world / overlay QoL -----------------------------------------
 		inline bool fullbright{ false };
