@@ -148,6 +148,8 @@ namespace
 		std::uint64_t animation{ 0 };
 		float time{ 0.f };
 		float speed{ 0.f };
+		bool playing{ true };
+		bool looped{ false };
 		std::string id{};
 	};
 
@@ -196,6 +198,14 @@ namespace
 			info.animation = animation;
 			info.time = t;
 			info.speed = s;
+			// Same track fields Hamsternal's SDK exposes: Playing / Looped let us
+			// separate one-shot actions from looping locomotion without guessing.
+			if (Offsets::AnimationTrack::IsPlaying)
+				info.playing = memory->read<unsigned char>(
+					track + Offsets::AnimationTrack::IsPlaying) != 0;
+			if (Offsets::AnimationTrack::Looped)
+				info.looped = memory->read<unsigned char>(
+					track + Offsets::AnimationTrack::Looped) != 0;
 			info.id = cached_asset_id(animation);
 			out.push_back(std::move(info));
 		}
@@ -283,8 +293,9 @@ namespace
 				static_cast<unsigned long long>(now),
 				e->name.c_str(), e->distance, e->health);
 			for (const active_anim_t& a : anims)
-				std::fprintf(file, " | t=%.2f s=%.2f %s",
-					a.time, a.speed, a.id.empty() ? "?" : a.id.c_str());
+				std::fprintf(file, " | t=%.2f s=%.2f p=%d l=%d %s",
+					a.time, a.speed, a.playing ? 1 : 0, a.looped ? 1 : 0,
+					a.id.empty() ? "?" : a.id.c_str());
 			std::fprintf(file, "\n");
 			std::fflush(file);
 		}
@@ -1536,9 +1547,25 @@ namespace
 				else
 					it->second.last_seen = now;
 
-				// A track that keeps playing is locomotion/idle, not an action.
-				if (now - it->second.first_seen >= baseline_ms)
+				// Looped clips are idle/walk/run by definition, so they are
+				// locomotion immediately instead of after the learning window.
+				if (a.looped)
 					st.baseline[a.id] = now;
+				// A track that keeps playing is also locomotion/idle.
+				else if (now - it->second.first_seen >= baseline_ms)
+					st.baseline[a.id] = now;
+			}
+
+			// If nothing reports as playing, the IsPlaying offset is likely
+			// unset for this client and should not suppress every cue.
+			bool any_playing = false;
+			for (const active_anim_t& a : anims)
+			{
+				if (a.playing)
+				{
+					any_playing = true;
+					break;
+				}
 			}
 
 			bool cue = false;
@@ -1547,7 +1574,9 @@ namespace
 			{
 				for (const active_anim_t& a : anims)
 				{
-					if (a.id.empty() || a.time > 0.75f)
+					// Only a live, one-shot clip that just started can be a swing.
+					if (a.id.empty() || (any_playing && !a.playing) || a.looped
+						|| a.time > 0.75f)
 						continue;
 					const auto it = st.tracks.find(a.track);
 					if (it == st.tracks.end() || it->second.first_seen != now)

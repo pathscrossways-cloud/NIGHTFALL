@@ -26,8 +26,14 @@ These match the existing `Offsets.hpp` values and were re-confirmed live:
 | `AnimationTrack.Animation`     | `0xA0` |
 | `AnimationTrack.TimePosition`  | `0xC0` |
 | `AnimationTrack.Speed`         | `0xBC` |
+| `AnimationTrack.IsPlaying`     | `0xA40` (byte) |
+| `AnimationTrack.Looped`        | `0xCD` (byte) |
 | `Instance.ClassDescriptor`     | (existing) |
 | `Instance.ClassName`           | (existing) |
+
+These fields line up with the public Hamsternal plugin SDK's `AnimationTrack`
+(`AnimationId`, `TimePosition`, `Speed`, `Looped`, `Playing`), which is read the
+same way externally.
 
 A track is structurally valid when:
 
@@ -73,6 +79,13 @@ To enumerate the current tracks of a character:
 2. `animator = humanoid.Animator`
 3. `container = *(animator + ActiveAnimations)` (0 = scan the Animator directly)
 4. Scan `container` for `AnimationTrack` instances (same validation as above).
+
+## Using the track state
+
+`Animation Cues` only treats a track as an attack candidate when it is
+**playing** and **not looped** and its playhead just started (`< 0.75s`).
+Looped clips are registered as locomotion immediately instead of waiting for
+the 1.4 s learning window, which removes false cues from idle/walk/run.
 
 ## Diagnostics
 
