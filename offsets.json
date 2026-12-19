@@ -1,6 +1,5 @@
 {
-  "Discord": "https://offsets.imtheo.lol/discord",
-  "Dumped At": "09:06 12/12/2026",
+  "Dumped At": "19:28 19/12/2026",
   "Dumped With": "nf-offsetdumper",
   "Dumper Version": "1.0",
   "Offsets": {
@@ -17,7 +16,7 @@
       "TimePosition": 192
     },
     "Animator": {
-      "ActiveAnimations": 1192
+      "ActiveAnimations": 1560
     },
     "Atmosphere": {
       "Color": 160,
@@ -142,7 +141,7 @@
       "Responsiveness": 648
     },
     "FakeDataModel": {
-      "Pointer": 162656136,
+      "Pointer": 153808512,
       "RealDataModel": 504
     },
     "FileMeshData": {
@@ -520,7 +519,7 @@
     "VisualEngine": {
       "Dimensions": 2832,
       "FakeDataModel": 2800,
-      "Pointer": 147945528,
+      "Pointer": 149452920,
       "RenderView": 3152,
       "ViewMatrix": 432
     },
@@ -533,7 +532,7 @@
       "CurrentTextBox": 72
     },
     "Workspace": {
-      "CurrentCamera": 1200,
+      "CurrentCamera": 1232,
       "DistributedGameTime": 1216,
       "ReadOnlyGravity": 2504,
       "World": 1016
@@ -546,8 +545,7 @@
       "worldStepsPerSec": 2152
     }
   },
-  "Roblox Version": "version-70bb79661b974de9",
+  "Roblox Version": "version-c1f9d027352b4852",
   "Source": "NIGHTFALL rebase",
-  "Source Code": "https://git.imtheo.lol/theo/RbxDumperV2",
-  "Total Offsets": 394
+  "Total Offsets": 395
 }
