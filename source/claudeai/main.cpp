@@ -7,6 +7,7 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <vector>
 
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
@@ -276,23 +277,134 @@ int main(int argc, char** argv)
         }
     }
 
-    // Wait for game to fully load (DataModel + Players must be valid)
+    // Wait for game to fully load (DataModel + Players must be valid).
+    // The configured RVA is tried first. For the c1f9 client lineage, several
+    // module slots can point at the same FakeDataModel; one automatic dump
+    // selected a slot that later stopped resolving. Validate each candidate
+    // end-to-end (real DataModel class + Players child) instead of trusting
+    // a nonzero pointer, and fail with diagnostics instead of waiting forever.
     printf("Waiting for game to load...\n");
+    std::vector<std::uintptr_t> fake_candidates;
+    fake_candidates.push_back(static_cast<std::uintptr_t>(Offsets::FakeDataModel::Pointer));
+    if (robloxVersion == "version-c1f9d027352b4852")
+    {
+        fake_candidates.push_back(0x940d350);
+        fake_candidates.push_back(0x940d558);
+        fake_candidates.push_back(0x940d570);
+        fake_candidates.push_back(0x940edf8);
+    }
+
+    auto player_list_is_valid = [](const rbx::instance_t& instance) {
+        return instance.address != 0 && instance.get_class_name() == "Players";
+    };
+
     std::uint64_t fake_datamodel = 0;
+    std::uintptr_t used_fake_rva = Offsets::FakeDataModel::Pointer;
+    bool resolved = false;
+    bool refreshed_offsets = false;
+    const auto load_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    auto refresh_deadline = load_deadline + std::chrono::seconds(30);
+
     while (true)
     {
-        fake_datamodel = memory->read<std::uint64_t>(memory->get_module_address() + Offsets::FakeDataModel::Pointer);
-        if (fake_datamodel != 0)
+        const std::uint64_t module_base = memory->get_module_address();
+        std::string last_chain;
+
+        for (std::uintptr_t rva : fake_candidates)
         {
-            game::datamodel = rbx::instance_t(memory->read<std::uint64_t>(fake_datamodel + Offsets::FakeDataModel::RealDataModel));
-            if (game::datamodel.address != 0)
+            const std::uint64_t candidate_fake = module_base
+                ? memory->read<std::uint64_t>(module_base + rva) : 0;
+            if (candidate_fake == 0)
             {
-                game::players = game::datamodel.find_first_child_by_class("Players");
-                if (game::players.address != 0)
-                    break;
+                last_chain = "RVA 0x" + std::to_string(rva) + " -> fake=0";
+                continue;
             }
+
+            const std::uint64_t candidate_real = memory->read<std::uint64_t>(
+                candidate_fake + Offsets::FakeDataModel::RealDataModel);
+            if (candidate_real == 0)
+            {
+                last_chain = "RVA 0x" + std::to_string(rva) + " -> fake nonzero, real=0";
+                continue;
+            }
+
+            rbx::instance_t candidate_datamodel(candidate_real);
+            const std::string dm_class = candidate_datamodel.get_class_name();
+            if (dm_class != "DataModel")
+            {
+                last_chain = "RVA 0x" + std::to_string(rva) + " -> real class '" + dm_class + "'";
+                continue;
+            }
+
+            rbx::instance_t candidate_players = candidate_datamodel.find_first_child_by_class("Players");
+            if (!player_list_is_valid(candidate_players))
+            {
+                last_chain = "RVA 0x" + std::to_string(rva) + " -> DataModel without valid Players";
+                continue;
+            }
+
+            fake_datamodel = candidate_fake;
+            used_fake_rva = rva;
+            game::datamodel = candidate_datamodel;
+            game::players = candidate_players;
+            resolved = true;
+            break;
         }
+
+        if (resolved)
+            break;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (!refreshed_offsets && now >= load_deadline)
+        {
+            printf("[load] FakeDataModel chain did not resolve within 30s (%s); refreshing offsets once...\n",
+                   last_chain.c_str());
+            if (external_config::offsets_auto_update)
+            {
+                OffsetUpdater::Result refresh = OffsetUpdater::EnsureOffsets(robloxVersion);
+                if (!refresh.message.empty())
+                    printf("[offsets] %s\n", refresh.message.c_str());
+            }
+            if (OffsetLoader::LoadOffsets() == 1)
+            {
+                fake_candidates.clear();
+                fake_candidates.push_back(static_cast<std::uintptr_t>(Offsets::FakeDataModel::Pointer));
+                if (robloxVersion == "version-c1f9d027352b4852")
+                {
+                    fake_candidates.push_back(0x940d350);
+                    fake_candidates.push_back(0x940d558);
+                    fake_candidates.push_back(0x940d570);
+                    fake_candidates.push_back(0x940edf8);
+                }
+            }
+            refreshed_offsets = true;
+            refresh_deadline = now + std::chrono::seconds(30);
+        }
+
+        if (refreshed_offsets && now >= refresh_deadline)
+        {
+            printf("\n========================================\n");
+            printf("  ERROR: Could not resolve DataModel/Players.\n");
+            printf("  Client: %s\n", robloxVersion.c_str());
+            printf("  Configured FakeDataModel RVA: 0x%llx\n",
+                   static_cast<unsigned long long>(Offsets::FakeDataModel::Pointer));
+            printf("  Last chain: %s\n", last_chain.c_str());
+            printf("  The offsets file is stale or wrong for this client.\n");
+            printf("  Delete offsets.json next to NIGHTFALL.exe, restart,\n");
+            printf("  or run: NIGHTFALL.exe --update-offsets %s\n", robloxVersion.c_str());
+            printf("========================================\n");
+            return 1;
+        }
+
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
+
+    if (used_fake_rva != Offsets::FakeDataModel::Pointer)
+    {
+        printf("[load] recovered with alternate FakeDataModel RVA 0x%llx (configured 0x%llx)\n",
+               static_cast<unsigned long long>(used_fake_rva),
+               static_cast<unsigned long long>(Offsets::FakeDataModel::Pointer));
+        Offsets::FakeDataModel::Pointer = used_fake_rva;
     }
     game::visengine = {memory->read<std::uint64_t>(memory->get_module_address() + Offsets::VisualEngine::Pointer)};
     printf("Game loaded!\n");

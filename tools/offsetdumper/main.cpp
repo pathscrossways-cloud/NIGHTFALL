@@ -2028,9 +2028,19 @@ namespace
 
             if (ws && pl)
             {
-                // DataModel::Workspace must point back to the Workspace child.
+                // Require the Workspace back-reference. Several module slots
+                // can point at the same FakeDataModel/DataModel pair and tie
+                // at the maximum score; without this gate the dumper may
+                // publish a secondary slot (e.g. 0x92aee80) that stops
+                // resolving after the client restarts.
                 uint64_t field = rdv<uint64_t>(real + o.dm_workspace);
-                if (field == ws) score += 2;
+                if (field != ws)
+                    continue;
+                score += 2;
+            }
+            else
+            {
+                continue;
             }
 
             if (g_verbose)

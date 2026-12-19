@@ -1,5 +1,5 @@
 {
-    "latest":  "1.7.8",
+    "latest":  "1.7.9",
     "asset":  "",
-    "notes":  "Single ESP system (generic only, Deepwoken ESP removed), Players section and Noclip removed, smoothed leaderboard spectate with Humanoid subject, GuiObject.Text offset fix, continuous NoFall clamp, slimmer UI."
+    "notes":  "Loading fix: refresh same-version offset caches when GitHub differs, validate FakeDataModel candidates end-to-end, recover from alternate slots, and fail with diagnostics instead of waiting forever. Hardened dumper slot selection."
 }

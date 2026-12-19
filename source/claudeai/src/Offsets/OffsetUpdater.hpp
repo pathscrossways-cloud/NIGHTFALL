@@ -459,6 +459,39 @@ namespace OffsetUpdater {
             std::string validatedVersion;
             if (ReadFile(path, content) &&
                 ValidateOffsets(content, runningVersion, validatedVersion, error)) {
+                // A matching Roblox version string is not enough: an earlier
+                // automatic dump may contain the same version but a wrong
+                // pointer value. Always compare against the pinned remote
+                // dump; only reuse the cache when it is identical (or when
+                // the remote check is unavailable).
+                const std::string pinnedUrl = MakeVersionedUrl(ProviderUrl(), runningVersion);
+                if (!pinnedUrl.empty()) {
+                    std::string remoteBody;
+                    std::string remoteError;
+                    std::string remoteVersion;
+                    if (HttpGet(pinnedUrl, remoteBody, remoteError) &&
+                        ValidateOffsets(remoteBody, runningVersion, remoteVersion, remoteError)) {
+                        if (remoteBody == content) {
+                            result.ok = true;
+                            result.version = validatedVersion;
+                            result.message = "cached offsets match " + runningVersion;
+                            return result;
+                        }
+                        printf("[offsets] Cached %s dump differs from GitHub; refreshing it.\n",
+                               runningVersion.c_str());
+                        std::string writeError;
+                        if (WriteAtomic(path, remoteBody, writeError)) {
+                            result.ok = true;
+                            result.downloaded = true;
+                            result.version = remoteVersion;
+                            result.message = "updated offsets to " + remoteVersion;
+                            return result;
+                        }
+                        result.message = "cached offsets differ from GitHub but refresh failed: " + writeError;
+                        return result;
+                    }
+                }
+
                 result.ok = true;
                 result.version = validatedVersion;
                 result.message = "cached offsets match " + runningVersion;
