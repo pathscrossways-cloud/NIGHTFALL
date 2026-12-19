@@ -42,9 +42,6 @@ namespace deepwoken
 		bool has_humanoid{ false };
 		bool knocked{ false };
 
-		// Joint positions for skeleton ESP, filled only while esp_skeleton is on.
-		std::array<math::vector3, k_bone_count> bones{};
-		std::array<bool, k_bone_count> bone_valid{};
 	};
 
 	struct snapshot_t final
@@ -66,16 +63,9 @@ namespace deepwoken
 	// and runs the enabled automation.
 	void run();
 
-	// Foreground overlay pass, called from render_t::render_visuals().
-	void render_visuals();
-
 	// Deepwoken Combat-page content (AP breaker + auto assassination),
 	// called from Menu::DrawMenu() when the game is Deepwoken.
 	void draw_combat_menu();
-
-	// Deepwoken ESP section content, called from Menu::DrawMenu()
-	// on the Visuals page when the game is Deepwoken.
-	void draw_dw_visuals_menu();
 
 	// Copy of the latest scan (thread-safe).
 	snapshot_t snapshot();

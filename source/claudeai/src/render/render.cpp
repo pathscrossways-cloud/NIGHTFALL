@@ -832,7 +832,6 @@ void render_t::render_visuals()
 		g_avatar_manager->update();
 	}
 	esp::run();
-	deepwoken::render_visuals();
 	modnotifier::draw_toasts();
 
 }

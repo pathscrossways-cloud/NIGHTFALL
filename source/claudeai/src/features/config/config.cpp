@@ -444,19 +444,6 @@ namespace config
 		write_bool(ss, "ap_breaker_debug", settings::deepwoken::ap_breaker_debug);
 		ss << "    },\n";
 		ss << "    \"visuals\": {\n";
-		write_bool(ss, "esp_mobs", settings::deepwoken::esp_mobs);
-		write_bool(ss, "esp_chests", settings::deepwoken::esp_chests);
-		write_bool(ss, "esp_campfires", settings::deepwoken::esp_campfires);
-		write_bool(ss, "esp_names", settings::deepwoken::esp_names);
-		write_bool(ss, "esp_distance", settings::deepwoken::esp_distance);
-		write_bool(ss, "esp_health", settings::deepwoken::esp_health);
-		write_bool(ss, "esp_skeleton", settings::deepwoken::esp_skeleton);
-		write_bool(ss, "esp_tracers", settings::deepwoken::esp_tracers);
-		write_float(ss, "esp_max_distance", settings::deepwoken::esp_max_distance);
-		write_color(ss, "mob_color", settings::deepwoken::mob_color);
-		write_color(ss, "chest_color", settings::deepwoken::chest_color);
-		write_color(ss, "campfire_color", settings::deepwoken::campfire_color);
-		write_color(ss, "tracer_color", settings::deepwoken::tracer_color);
 		ss << "    }\n";
 		ss << "  },\n";
 
@@ -575,19 +562,6 @@ namespace config
 		settings::deepwoken::apb_break_on_after = true;
 		settings::deepwoken::apb_varying = true;
 		settings::deepwoken::ap_breaker_debug = false;
-		settings::deepwoken::esp_mobs = true;
-		settings::deepwoken::esp_chests = true;
-		settings::deepwoken::esp_campfires = true;
-		settings::deepwoken::esp_names = true;
-		settings::deepwoken::esp_distance = true;
-		settings::deepwoken::esp_health = true;
-		settings::deepwoken::esp_skeleton = false;
-		settings::deepwoken::esp_tracers = false;
-		settings::deepwoken::esp_max_distance = 600.f;
-		settings::deepwoken::mob_color[0] = 1.00f; settings::deepwoken::mob_color[1] = 0.32f; settings::deepwoken::mob_color[2] = 0.36f; settings::deepwoken::mob_color[3] = 1.00f;
-		settings::deepwoken::chest_color[0] = 1.00f; settings::deepwoken::chest_color[1] = 0.82f; settings::deepwoken::chest_color[2] = 0.25f; settings::deepwoken::chest_color[3] = 1.00f;
-		settings::deepwoken::campfire_color[0] = 1.00f; settings::deepwoken::campfire_color[1] = 0.55f; settings::deepwoken::campfire_color[2] = 0.18f; settings::deepwoken::campfire_color[3] = 1.00f;
-		settings::deepwoken::tracer_color[0] = 0.70f; settings::deepwoken::tracer_color[1] = 0.45f; settings::deepwoken::tracer_color[2] = 1.00f; settings::deepwoken::tracer_color[3] = 1.00f;
 
 		settings::modnotifier::enabled = true;
 	}
@@ -756,19 +730,6 @@ namespace config
 
 		if (!dw_visuals_section.empty())
 		{
-			settings::deepwoken::esp_mobs = read_bool(dw_visuals_section, "esp_mobs", settings::deepwoken::esp_mobs);
-			settings::deepwoken::esp_chests = read_bool(dw_visuals_section, "esp_chests", settings::deepwoken::esp_chests);
-			settings::deepwoken::esp_campfires = read_bool(dw_visuals_section, "esp_campfires", settings::deepwoken::esp_campfires);
-			settings::deepwoken::esp_names = read_bool(dw_visuals_section, "esp_names", settings::deepwoken::esp_names);
-			settings::deepwoken::esp_distance = read_bool(dw_visuals_section, "esp_distance", settings::deepwoken::esp_distance);
-			settings::deepwoken::esp_health = read_bool(dw_visuals_section, "esp_health", settings::deepwoken::esp_health);
-			settings::deepwoken::esp_skeleton = read_bool(dw_visuals_section, "esp_skeleton", settings::deepwoken::esp_skeleton);
-			settings::deepwoken::esp_tracers = read_bool(dw_visuals_section, "esp_tracers", settings::deepwoken::esp_tracers);
-			settings::deepwoken::esp_max_distance = read_float(dw_visuals_section, "esp_max_distance", settings::deepwoken::esp_max_distance);
-			read_color(dw_visuals_section, "mob_color", settings::deepwoken::mob_color);
-			read_color(dw_visuals_section, "chest_color", settings::deepwoken::chest_color);
-			read_color(dw_visuals_section, "campfire_color", settings::deepwoken::campfire_color);
-			read_color(dw_visuals_section, "tracer_color", settings::deepwoken::tracer_color);
 		}
 
 		{

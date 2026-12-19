@@ -202,19 +202,6 @@ namespace settings
 		inline int  assassinate_cooldown_ms{ 4000 };
 
 		// --- DW ESP ----------------------------------------------------------
-		inline bool esp_mobs{ true };
-		inline bool esp_chests{ true };
-		inline bool esp_campfires{ true };
-		inline bool esp_names{ true };
-		inline bool esp_distance{ true };
-		inline bool esp_health{ true };
-		inline bool esp_skeleton{ false };
-		inline float esp_max_distance{ 600.0f };
-		inline float mob_color[4]{ 1.00f, 0.32f, 0.36f, 1.00f };
-		inline float chest_color[4]{ 1.00f, 0.82f, 0.25f, 1.00f };
-		inline float campfire_color[4]{ 1.00f, 0.55f, 0.18f, 1.00f };
-		inline bool esp_tracers{ false };
-		inline float tracer_color[4]{ 0.70f, 0.45f, 1.00f, 1.00f };
 	}
 
 	namespace globals

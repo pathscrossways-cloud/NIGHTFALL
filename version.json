@@ -1,5 +1,5 @@
 {
-    "latest":  "1.7.7",
+    "latest":  "1.7.8",
     "asset":  "",
-    "notes":  "Speed fix (input-gated velocity, typed speed input, jump decoupling), streamproof toggle, script-logic stealers/leaderboard, keyboard keybind capture, silent mod notifier, console auto-hide, GuiObject.Text auto-discovery in dumper."
+    "notes":  "Single ESP system (generic only, Deepwoken ESP removed), Players section and Noclip removed, smoothed leaderboard spectate with Humanoid subject, GuiObject.Text offset fix, continuous NoFall clamp, slimmer UI."
 }

@@ -873,11 +873,6 @@ void Menu::DrawMenu()
                             ImAdd::CheckBox("Headless", &settings::visuals::client_headless);
                             ImAdd::CheckBox("Korblox", &settings::visuals::client_korblox);
                         }
-                    if (game::is_deepwoken)
-                    {
-                        section_header("Deepwoken ESP");
-                        deepwoken::draw_dw_visuals_menu();
-                    }
                     section_header("ESP Settings");
                     {
                             ImGui::Text("Font Type");

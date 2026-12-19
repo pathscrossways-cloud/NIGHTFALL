@@ -941,56 +941,7 @@ namespace
 		"HumanoidRootPart"
 	};
 
-	void fill_skeleton(const rbx::instance_t& model, deepwoken::entity_t& entity)
-	{
-		if (!model.address)
-			return;
 
-		for (int i = 0; i < deepwoken::entity_t::k_bone_count; ++i)
-		{
-			const rbx::instance_t bone = model.find_first_child(k_bone_names[i]);
-			if (!bone.address)
-				continue;
-
-			primitive_data_t primitive{};
-			if (!read_primitive(bone, primitive))
-				continue;
-
-			entity.bones[i] = primitive.position;
-			entity.bone_valid[i] = true;
-		}
-
-		// R6 rigs: Torso / Left Arm / Right Arm / Left Leg / Right Leg.
-		if (!entity.bone_valid[1])
-		{
-			const rbx::instance_t torso = model.find_first_child("Torso");
-			primitive_data_t primitive{};
-			if (torso.address && read_primitive(torso, primitive))
-			{
-				entity.bones[1] = primitive.position;
-				entity.bones[2] = primitive.position;
-				entity.bone_valid[1] = entity.bone_valid[2] = true;
-			}
-		}
-
-		const struct { const char* name; int index; } r6[] = {
-			{ "Left Arm", 3 }, { "Right Arm", 5 },
-			{ "Left Leg", 7 }, { "Right Leg", 9 }
-		};
-		for (const auto& link : r6)
-		{
-			if (entity.bone_valid[link.index])
-				continue;
-
-			const rbx::instance_t limb = model.find_first_child(link.name);
-			primitive_data_t primitive{};
-			if (limb.address && read_primitive(limb, primitive))
-			{
-				entity.bones[link.index] = primitive.position;
-				entity.bone_valid[link.index] = true;
-			}
-		}
-	}
 
 	// Reads the local BreakMeter (0..100 in Deepwoken). Returns false when the
 	// instance is absent, e.g. outside combat.
@@ -1743,10 +1694,7 @@ delay += random_int(-15, 30);
 					&& std::isfinite(entity.facing.y)
 					&& std::isfinite(entity.facing.z)
 					&& facing_length > 0.001f && facing_length < 2.0f;
-				if (settings::deepwoken::esp_mobs || settings::deepwoken::esp_skeleton)
 					entity.bounds = stable_character_box(child, primitive.position, primitive.size);
-				if (settings::deepwoken::esp_skeleton)
-					fill_skeleton(child, entity);
 
 				if (s.local_valid)
 					entity.distance = entity.position.distance(s.local_position);
@@ -1792,7 +1740,6 @@ delay += random_int(-15, 30);
 				deepwoken::entity_t entity{};
 				entity.instance = child;
 				entity.name = display_name_from(raw_name);
-				if (settings::deepwoken::esp_chests || settings::deepwoken::esp_campfires)
 					entity.bounds = compute_bounds(child, 2);
 
 				if (entity.bounds.valid)
@@ -1834,7 +1781,6 @@ delay += random_int(-15, 30);
 				deepwoken::entity_t entity{};
 				entity.instance = child;
 				entity.name = display_name_from(raw_name);
-				if (settings::deepwoken::esp_chests || settings::deepwoken::esp_campfires)
 					entity.bounds = compute_bounds(child, 2);
 
 				if (entity.bounds.valid)
@@ -1907,50 +1853,7 @@ delay += random_int(-15, 30);
 			static_cast<int>(a * 255.f));
 	}
 
-	bool project_bounds(const deepwoken::box_t& bounds,
-		const math::matrix4& view,
-		const math::vector2& dims,
-		ImVec2& out_min,
-		ImVec2& out_max)
-	{
-		if (!bounds.valid)
-			return false;
 
-		const math::vector3 corners[8] = {
-			{ bounds.min.x, bounds.min.y, bounds.min.z },
-			{ bounds.max.x, bounds.min.y, bounds.min.z },
-			{ bounds.min.x, bounds.max.y, bounds.min.z },
-			{ bounds.max.x, bounds.max.y, bounds.min.z },
-			{ bounds.min.x, bounds.min.y, bounds.max.z },
-			{ bounds.max.x, bounds.min.y, bounds.max.z },
-			{ bounds.min.x, bounds.max.y, bounds.max.z },
-			{ bounds.max.x, bounds.max.y, bounds.max.z },
-		};
-
-		float left = 1.0e9f, top = 1.0e9f, right = -1.0e9f, bottom = -1.0e9f;
-		int projected = 0;
-
-		for (const math::vector3& corner : corners)
-		{
-			math::vector2 screen{};
-			if (!game::visengine.world_to_screen(corner, screen, dims, view))
-				continue;
-
-			left = (std::min)(left, screen.x);
-			top = (std::min)(top, screen.y);
-			right = (std::max)(right, screen.x);
-			bottom = (std::max)(bottom, screen.y);
-			++projected;
-		}
-
-		if (projected < 4 || right - left < 2.f || bottom - top < 2.f)
-			return false;
-
-		// Clamp to the render target so huge off-screen boxes don't explode.
-		out_min = ImVec2((std::max)(left, -64.f), (std::max)(top, -64.f));
-		out_max = ImVec2((std::min)(right, dims.x + 64.f), (std::min)(bottom, dims.y + 64.f));
-		return true;
-	}
 
 	void draw_corner_box(ImDrawList* draw, const ImVec2& min, const ImVec2& max, ImU32 color, float thickness)
 	{
@@ -1971,113 +1874,9 @@ delay += random_int(-15, 30);
 		draw->AddRect(min, max, (color & 0x00FFFFFF) | 0x25000000, 0.f, 0, 1.f);
 	}
 
-	void draw_label(ImDrawList* draw, const ImVec2& pos, ImU32 color, const char* text)
-	{
-		draw->AddText(ImVec2(pos.x + 1.f, pos.y + 1.f), IM_COL32(0, 0, 0, 190), text);
-		draw->AddText(pos, color, text);
-	}
 
-	void draw_entity_esp(const deepwoken::entity_t& entity,
-		const math::matrix4& view,
-		const math::vector2& dims,
-		const float color[4],
-		bool health_bar)
-	{
-		ImVec2 min{}, max{};
-		if (!project_bounds(entity.bounds, view, dims, min, max))
-			return;
 
-		const ImU32 base = color_from(color);
-		const float box_height = max.y - min.y;
-		const float box_width = max.x - min.x;
 
-		if (box_width < 2.f || box_height < 2.f)
-			return;
-
-		draw_corner_box(ImGui::GetBackgroundDrawList(), min, max, base, 1.5f);
-
-		if (entity.has_humanoid && settings::deepwoken::esp_skeleton)
-		{
-			static const int links[][2] = {
-				{ 0, 1 }, { 1, 2 }, { 2, 11 },
-				{ 1, 3 }, { 3, 4 }, { 1, 5 }, { 5, 6 },
-				{ 2, 7 }, { 7, 8 }, { 2, 9 }, { 9, 10 }
-			};
-
-			for (const auto& link : links)
-			{
-				if (!entity.bone_valid[link[0]] || !entity.bone_valid[link[1]])
-					continue;
-
-				math::vector2 a{}, b{};
-				if (!game::visengine.world_to_screen(entity.bones[link[0]], a, dims, view))
-					continue;
-				if (!game::visengine.world_to_screen(entity.bones[link[1]], b, dims, view))
-					continue;
-
-				ImGui::GetBackgroundDrawList()->AddLine(
-					ImVec2(a.x, a.y), ImVec2(b.x, b.y), base, 1.4f);
-			}
-		}
-
-		if (settings::deepwoken::esp_tracers)
-		{
-			ImGui::GetBackgroundDrawList()->AddLine(
-				ImVec2(dims.x * 0.5f, dims.y),
-				ImVec2(min.x + box_width * 0.5f, max.y),
-				color_from(settings::deepwoken::tracer_color, 0.85f), 1.2f);
-		}
-
-		if (settings::deepwoken::esp_names)
-		{
-			char text[160];
-			if (settings::deepwoken::esp_distance && entity.distance >= 0.f)
-				snprintf(text, sizeof(text), "%s  [%dm]", entity.name.c_str(), static_cast<int>(entity.distance));
-			else
-				snprintf(text, sizeof(text), "%s", entity.name.c_str());
-
-			const ImVec2 size = ImGui::CalcTextSize(text);
-			draw_label(ImGui::GetBackgroundDrawList(),
-				ImVec2(min.x + (box_width - size.x) * 0.5f, min.y - size.y - 4.f),
-				base, text);
-		}
-
-		if (entity.has_humanoid && entity.max_health > 0.f)
-		{
-			const float fraction = std::clamp(entity.health / entity.max_health, 0.f, 1.f);
-			const float bar_top = max.y + 4.f;
-			const ImU32 bar_color = fraction > 0.5f
-				? IM_COL32(120, 235, 150, 235)
-				: (fraction > 0.25f ? IM_COL32(255, 205, 100, 235) : IM_COL32(255, 95, 95, 235));
-
-			ImGui::GetBackgroundDrawList()->AddRectFilled(
-				ImVec2(min.x - 1.f, bar_top - 1.f),
-				ImVec2(max.x + 1.f, bar_top + 4.f),
-				IM_COL32(0, 0, 0, 140));
-
-			ImGui::GetBackgroundDrawList()->AddRectFilled(
-				ImVec2(min.x, bar_top),
-				ImVec2(min.x + box_width * fraction, bar_top + 3.f),
-				bar_color);
-
-			if (settings::deepwoken::esp_health && box_width > 46.f)
-			{
-				char hp_text[48];
-				snprintf(hp_text, sizeof(hp_text), "%.0f / %.0f", entity.health, entity.max_health);
-				draw_label(ImGui::GetBackgroundDrawList(),
-					ImVec2(min.x + (box_width - ImGui::CalcTextSize(hp_text).x) * 0.5f, bar_top + 5.f),
-					IM_COL32(215, 220, 235, 220), hp_text);
-			}
-		}
-		else if (health_bar)
-		{
-			// Chests / campfires get a subtle baseline marker instead of a healthbar.
-			ImGui::GetBackgroundDrawList()->AddLine(
-				ImVec2(min.x, max.y + 3.f),
-				ImVec2(max.x, max.y + 3.f),
-				color_from(color, 0.6f), 1.f);
-		}
-	}
 
 	const char* game_label_value = "Deepwoken";
 }
@@ -2245,54 +2044,7 @@ namespace deepwoken
 		}
 	}
 
-	void render_visuals()
-	{
-		if (!active())
-			return;
 
-		if (!game::visengine.address)
-			return;
-
-		const snapshot_t s = snapshot();
-		if (s.mobs.empty() && s.chests.empty() && s.campfires.empty())
-			return;
-
-		const math::matrix4 view = game::visengine.get_viewmatrix();
-		const math::vector2 dims = game::visengine.get_dimensions();
-		if (dims.x <= 1.f || dims.y <= 1.f)
-			return;
-
-
-		if (settings::deepwoken::esp_chests)
-		{
-			for (const entity_t& chest : s.chests)
-			{
-				if (chest.distance > settings::deepwoken::esp_max_distance)
-					continue;
-				draw_entity_esp(chest, view, dims, settings::deepwoken::chest_color, false);
-			}
-		}
-
-		if (settings::deepwoken::esp_campfires)
-		{
-			for (const entity_t& campfire : s.campfires)
-			{
-				if (campfire.distance > settings::deepwoken::esp_max_distance)
-					continue;
-				draw_entity_esp(campfire, view, dims, settings::deepwoken::campfire_color, false);
-			}
-		}
-
-		if (settings::deepwoken::esp_mobs)
-		{
-			for (const entity_t& mob : s.mobs)
-			{
-				if (mob.distance > settings::deepwoken::esp_max_distance)
-					continue;
-				draw_entity_esp(mob, view, dims, settings::deepwoken::mob_color, true);
-			}
-		}
-	}
 
 	// Combat-page sections (AP breaker + auto assassination).
 	// Split out of the old tabbed draw_menu() for the flat UI (Phase F);
@@ -2377,35 +2129,4 @@ namespace deepwoken
 
 	}
 
-	// Visuals-page Deepwoken ESP section (was draw_menu subtab 1).
-	void draw_dw_visuals_menu()
-	{
-		ImGui::TextDisabled("Overlay visuals");
-		ImGui::Separator();
-
-		ImAdd::CheckBox("Mob ESP", &settings::deepwoken::esp_mobs);
-		ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth());
-		ImAdd::ColorEdit4("##mob_color", settings::deepwoken::mob_color);
-
-		ImAdd::CheckBox("Chest ESP", &settings::deepwoken::esp_chests);
-		ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth());
-		ImAdd::ColorEdit4("##chest_color", settings::deepwoken::chest_color);
-
-		ImAdd::CheckBox("Campfire ESP", &settings::deepwoken::esp_campfires);
-		ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth());
-		ImAdd::ColorEdit4("##campfire_color", settings::deepwoken::campfire_color);
-
-		ImGui::Spacing();
-		ImAdd::CheckBox("Names", &settings::deepwoken::esp_names);
-		ImAdd::CheckBox("Distance", &settings::deepwoken::esp_distance);
-		ImAdd::CheckBox("Health Bars", &settings::deepwoken::esp_health);
-		ImAdd::CheckBox("Skeleton", &settings::deepwoken::esp_skeleton);
-		ImAdd::CheckBox("Tracers", &settings::deepwoken::esp_tracers);
-		if (settings::deepwoken::esp_tracers)
-		{
-			ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImAdd::GetColorPickerWidth());
-			ImAdd::ColorEdit4("##tracer_color", settings::deepwoken::tracer_color);
-		}
-		ImAdd::SliderFloat("Max Distance", &settings::deepwoken::esp_max_distance, 50.f, 3000.f, "%.0f");
-	}
 }
