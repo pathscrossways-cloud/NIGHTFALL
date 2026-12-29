@@ -1,5 +1,5 @@
 {
-  "Dumped At": "20:27 27/12/2026",
+  "Dumped At": "20:33 29/12/2026",
   "Dumped With": "nf-offsetdumper",
   "Dumper Version": "1.0",
   "Offsets": {
@@ -16,7 +16,7 @@
       "TimePosition": 192
     },
     "Animator": {
-      "ActiveAnimations": 1560
+      "ActiveAnimations": 1216
     },
     "Atmosphere": {
       "Color": 160,
@@ -141,7 +141,7 @@
       "Responsiveness": 648
     },
     "FakeDataModel": {
-      "Pointer": 155243344,
+      "Pointer": 155251728,
       "RealDataModel": 504
     },
     "FileMeshData": {
@@ -519,7 +519,7 @@
     "VisualEngine": {
       "Dimensions": 2832,
       "FakeDataModel": 2800,
-      "Pointer": 149452920,
+      "Pointer": 149461240,
       "RenderView": 3152,
       "ViewMatrix": 432
     },
@@ -545,7 +545,7 @@
       "worldStepsPerSec": 2152
     }
   },
-  "Roblox Version": "version-52ce6b53b208434f",
+  "Roblox Version": "version-dad5a61e875c45b3",
   "Source": "NIGHTFALL rebase",
   "Total Offsets": 395
 }
