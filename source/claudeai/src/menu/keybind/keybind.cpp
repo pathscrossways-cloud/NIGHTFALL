@@ -123,7 +123,13 @@ namespace keybind
 
 	const char* get_key_name(int key)
 	{
-		if (key == VK_LSHIFT || key == VK_RSHIFT)
+		if (key == VK_RSHIFT)
+			return "rshift";
+
+		if (key == VK_LSHIFT)
+			return "lshift";
+
+		if (key == VK_SHIFT)
 			key = VK_SHIFT;
 
 		if (key == VK_LCONTROL || key == VK_RCONTROL)
@@ -310,6 +316,8 @@ namespace keybind
 				if (vk_code == 0) continue;
 				initial_key_states[id][vk_code] = (GetAsyncKeyState(vk_code) & 0x8000) != 0;
 			}
+			initial_key_states[id][VK_LSHIFT] = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0;
+			initial_key_states[id][VK_RSHIFT] = (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0;
 		}
 		else if (IsMouseClicked(ImGuiMouseButton_Left))
 		{
@@ -336,10 +344,11 @@ namespace keybind
 			}
 			else
 			{
-				for (int i = 0; i < key_count; i++)
+				bool captured = false;
+				for (int i = 0; i < key_count && !captured; i++)
 				{
 					int vk_code = key_names[i].value;
-					if (vk_code == 0) continue;
+					if (vk_code == 0 || vk_code == VK_SHIFT) continue;
 
 					bool is_pressed = (GetAsyncKeyState(vk_code) & 0x8000) != 0;
 					bool was_initially_pressed = initial_key_states[id].find(vk_code) != initial_key_states[id].end() && initial_key_states[id][vk_code];
@@ -351,7 +360,30 @@ namespace keybind
 						ClearActiveID();
 						just_activated.erase(id);
 						initial_key_states.erase(id);
-						break;
+						captured = true;
+					}
+				}
+				if (!captured)
+				{
+					// Distinguish left and right modifiers before the generic
+					// VK_SHIFT/VK_CONTROL/VK_MENU entries can swallow them.
+					static const int modifier_keys[] = {
+						VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU
+					};
+					for (int vk_code : modifier_keys)
+					{
+						bool is_pressed = (GetAsyncKeyState(vk_code) & 0x8000) != 0;
+						auto it_init = initial_key_states[id].find(vk_code);
+						bool was_initially_pressed = it_init != initial_key_states[id].end() && it_init->second;
+						if (is_pressed && !was_initially_pressed)
+						{
+							*key = vk_code;
+							value_changed = true;
+							ClearActiveID();
+							just_activated.erase(id);
+							initial_key_states.erase(id);
+							break;
+						}
 					}
 				}
 			}
@@ -460,8 +492,8 @@ namespace keybind
 		case VK_BACK: return ImGuiKey_Backspace;
 		case VK_TAB: return ImGuiKey_Tab;
 		case VK_RETURN: return ImGuiKey_Enter;
-		case VK_LSHIFT:
-		case VK_RSHIFT: return ImGuiKey_LeftShift;
+		case VK_LSHIFT: return ImGuiKey_LeftShift;
+		case VK_RSHIFT: return ImGuiKey_RightShift;
 		case VK_LCONTROL:
 		case VK_RCONTROL: return ImGuiKey_LeftCtrl;
 		case VK_LMENU:
@@ -513,8 +545,8 @@ namespace keybind
 		case ImGuiKey_Backspace: return VK_BACK;
 		case ImGuiKey_Tab: return VK_TAB;
 		case ImGuiKey_Enter: return VK_RETURN;
-		case ImGuiKey_LeftShift:
-		case ImGuiKey_RightShift: return VK_LSHIFT;
+		case ImGuiKey_LeftShift: return VK_LSHIFT;
+		case ImGuiKey_RightShift: return VK_RSHIFT;
 		case ImGuiKey_LeftCtrl:
 		case ImGuiKey_RightCtrl: return VK_LCONTROL;
 		case ImGuiKey_LeftAlt:

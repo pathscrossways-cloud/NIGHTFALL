@@ -591,7 +591,7 @@ namespace config
 		settings::deepwoken::auto_parry = false;
 		settings::deepwoken::auto_parry_debug = false;
 		settings::deepwoken::ap_debug_hitbox = false;
-		settings::deepwoken::parry_key = 'F';
+		settings::deepwoken::parry_key = VK_RSHIFT;
 		settings::deepwoken::block_key = 'F';
 		settings::deepwoken::dodge_key_setting = 'Q';
 		settings::deepwoken::auto_parry_range = 14.f;

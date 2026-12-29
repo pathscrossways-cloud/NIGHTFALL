@@ -186,7 +186,7 @@ namespace settings
 		inline bool auto_parry{ false };
 		inline bool auto_parry_debug{ false };  // deepwoken-autoparry.log next to the exe
 		inline bool ap_debug_hitbox{ false };   // draw caught/unknown attack hitboxes + local body box
-		inline int  parry_key{ 'F' };
+		inline int  parry_key{ VK_RSHIFT };
 		inline int  block_key{ 'F' };
 		inline int  dodge_key_setting{ 'Q' };
 		inline float auto_parry_range{ 14.0f };

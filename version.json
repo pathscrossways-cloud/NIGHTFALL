@@ -1,5 +1,5 @@
 {
-    "latest": "1.8.0",
+    "latest": "1.8.1",
     "asset": "",
-    "notes": "Auto Parry: optional human-timing mode (recording + confirmed rows), global per-user AP vault (%LOCALAPPDATA%\\NIGHTFALL\\autoparry) with atomic saves, trusted learned rows with variant slot and row-switch on repeated failures, static rows authoritative only at reference speed, untrusted row correction, offsets auto-rebase for Roblox client version-52ce6b53b208434f."
+    "notes": "Auto Parry parry key default is now Right Shift (VK_RSHIFT); keybind picker distinguishes Left/Right Shift and shows them as lshift/rshift."
 }
