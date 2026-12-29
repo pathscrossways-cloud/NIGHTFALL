@@ -2,7 +2,7 @@
 /* =============================================================
 /*  Built-in offset defaults (fallback when offsets.json is missing
 /*  or invalid). Originally generated from a public third-party dump
-/*  for Roblox client version-52ce6b53b208434f; the live
+/*  for Roblox client version-dad5a61e875c45b3; the live
 /*  values are maintained by the local dumper - see OFFSETS.md.
 /*  Total Offsets   : 394
 /* =============================================================
@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <string>
 namespace Offsets {
-    inline std::string ClientVersion = "version-52ce6b53b208434f";
+    inline std::string ClientVersion = "version-dad5a61e875c45b3";
 
     namespace AirProperties {
         inline uintptr_t AirDensity = 0x18;
@@ -30,7 +30,7 @@ namespace Offsets {
     namespace Animator {
         // Structurally recovered by nf-offsetdumper and written to offsets.json.
         // 0 means "not yet recovered"; readers must treat 0 as no container.
-        inline uintptr_t ActiveAnimations = 0x618;
+        inline uintptr_t ActiveAnimations = 0x4c0;
     }
 
     namespace Atmosphere {
@@ -173,7 +173,7 @@ namespace Offsets {
     }
 
     namespace FakeDataModel {
-        inline uintptr_t Pointer = 0x940d350;
+        inline uintptr_t Pointer = 0x940f410;
         inline uintptr_t RealDataModel = 0x1f8;
     }
 
@@ -599,7 +599,7 @@ namespace Offsets {
     namespace VisualEngine {
         inline uintptr_t Dimensions = 0xb10;
         inline uintptr_t FakeDataModel = 0xaf0;
-        inline uintptr_t Pointer = 0x8e87878;
+        inline uintptr_t Pointer = 0x8e898f8;
         inline uintptr_t RenderView = 0xc50;
         inline uintptr_t ViewMatrix = 0x1b0;
     }

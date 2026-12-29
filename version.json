@@ -1,5 +1,5 @@
 {
-    "latest": "1.8.3",
+    "latest": "1.8.4",
     "asset": "",
-    "notes": "Offsets save fallback: when the exe folder is read-only (Downloads/Desktop protected, Program Files, zip preview), offsets.json is read/written under %LOCALAPPDATA%\\NIGHTFALL. No more empty offsets.json placeholder. Built-in offsets refreshed to version-52ce6b53b208434f."
+    "notes": "Offsets rebased to Roblox client version-dad5a61e875c45b3 (FakeDataModel 0x940f410, VisualEngine 0x8e898f8, Animator.ActiveAnimations 0x4c0). Built-in fallback offsets refreshed to match."
 }
