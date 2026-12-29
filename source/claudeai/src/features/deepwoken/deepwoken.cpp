@@ -3478,7 +3478,7 @@ namespace
 	void ap_human_poll()
 	{
 		const int parry_vk = settings::deepwoken::parry_key > 0
-			? settings::deepwoken::parry_key : VK_RSHIFT;
+			? settings::deepwoken::parry_key : 'F';
 		if (!settings::deepwoken::ap_human_timing)
 		{
 			g_ap_human_mode_active = false;
@@ -4006,7 +4006,7 @@ namespace
 					entry ? entry->label : "(unknown)",
 					static_cast<double>(a.time), static_cast<double>(a.speed),
 					a.playing ? 1 : 0,
-					(GetAsyncKeyState(settings::deepwoken::parry_key > 0 ? settings::deepwoken::parry_key : VK_RSHIFT) & 0x8000) ? 1 : 0,
+					(GetAsyncKeyState(settings::deepwoken::parry_key > 0 ? settings::deepwoken::parry_key : 'F') & 0x8000) ? 1 : 0,
 					g_ap_block_held ? 1 : 0);
 				// Telemetry only. The game registers the parry press ~60-80ms
 				// after SendInput, which shows up here as a new local stance
@@ -4415,7 +4415,7 @@ namespace
 		const std::uint64_t resolve = static_cast<std::uint64_t>(
 			(std::clamp)(settings::deepwoken::ap_attempt_resolve_ms, 40, 600));
 		const int parry_vk = settings::deepwoken::parry_key > 0
-			? settings::deepwoken::parry_key : VK_RSHIFT;
+			? settings::deepwoken::parry_key : 'F';
 		for (auto it = g_ap_attempts.begin(); it != g_ap_attempts.end();)
 		{
 			// One-time input: the parry tap is a short press. The key-up is
@@ -4881,7 +4881,7 @@ namespace
 			// below must not shorten unrelated keys.
 			const int base = (std::max)(50, (std::clamp)(settings::deepwoken::ap_tap_hold_ms, 5, 400));
 			const int parry_vk_cfg = settings::deepwoken::parry_key > 0
-				? settings::deepwoken::parry_key : VK_RSHIFT;
+				? settings::deepwoken::parry_key : 'F';
 			const int dodge_vk_cfg = settings::deepwoken::dodge_key_setting > 0
 				? settings::deepwoken::dodge_key_setting : 'Q';
 			const int roll_delay = (std::clamp)(settings::deepwoken::ap_roll_cancel_delay_ms, 20, 400);
@@ -5157,7 +5157,7 @@ namespace
 		}
 
 		++g_ap_sum_exec;
-		const int parry_vk = settings::deepwoken::parry_key > 0 ? settings::deepwoken::parry_key : VK_RSHIFT;
+		const int parry_vk = settings::deepwoken::parry_key > 0 ? settings::deepwoken::parry_key : 'F';
 		const int dodge_vk = settings::deepwoken::dodge_key_setting > 0 ? settings::deepwoken::dodge_key_setting : 'Q';
 		const int block_vk = settings::deepwoken::block_key > 0 ? settings::deepwoken::block_key : 'F';
 		const unsigned long long late_ms = static_cast<unsigned long long>(
@@ -5665,7 +5665,7 @@ namespace
 		const int max_targets = (std::clamp)(settings::deepwoken::auto_parry_max_targets, 1, 8);
 		const float global_range = settings::deepwoken::auto_parry_range;
 		const float facing_dot = settings::deepwoken::auto_parry_facing_dot;
-		const int parry_vk = settings::deepwoken::parry_key > 0 ? settings::deepwoken::parry_key : VK_RSHIFT;
+		const int parry_vk = settings::deepwoken::parry_key > 0 ? settings::deepwoken::parry_key : 'F';
 		const int dodge_vk = settings::deepwoken::dodge_key_setting > 0 ? settings::deepwoken::dodge_key_setting : 'Q';
 
 		std::unordered_set<std::uint64_t> seen_enemies;

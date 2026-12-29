@@ -310,6 +310,8 @@ namespace config
 
 	static int key_name_to_code(const std::string& key_name)
 	{
+		if (key_name == "rshift") return VK_RSHIFT;
+		if (key_name == "lshift") return VK_LSHIFT;
 		for (int i = 0; i < keybind::key_count; i++)
 		{
 			if (keybind::key_names[i].name && std::string(keybind::key_names[i].name) == key_name)
@@ -496,7 +498,7 @@ namespace config
 
 	void reset_to_defaults()
 	{
-		settings::menu::menu_keybind = VK_INSERT;
+		settings::menu::menu_keybind = VK_RSHIFT;
 		settings::menu::streamproof = false;
 
 		settings::visuals::enable_enemies = false;
@@ -591,7 +593,7 @@ namespace config
 		settings::deepwoken::auto_parry = false;
 		settings::deepwoken::auto_parry_debug = false;
 		settings::deepwoken::ap_debug_hitbox = false;
-		settings::deepwoken::parry_key = VK_RSHIFT;
+		settings::deepwoken::parry_key = 'F';
 		settings::deepwoken::block_key = 'F';
 		settings::deepwoken::dodge_key_setting = 'Q';
 		settings::deepwoken::auto_parry_range = 14.f;
