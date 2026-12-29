@@ -481,7 +481,7 @@ void Menu::HandlePanicKey()
         settings::movement::flyhack::enabled = false;
 
 
-        settings::deepwoken::ap_breaker = false;
+        settings::deepwoken::auto_parry = false;
     }
 
     was_down = is_down;
@@ -694,7 +694,7 @@ void Menu::DrawMenu()
 
             if (sidebar_page == 0)
             {
-                // Combat page: (1) AP Breaker + (2) Auto Assassination
+                // Combat page: (1) Auto Parry observer + (2) Auto Assassination
                 // (Deepwoken only, from deepwoken::draw_combat_menu),
                 // then (3) Movement (always). Bind presses toggle the
                 // enabled flags directly (Phase E), so the KeyBind

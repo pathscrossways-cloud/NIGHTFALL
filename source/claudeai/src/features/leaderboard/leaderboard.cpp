@@ -47,7 +47,7 @@ namespace leaderboard
 			return slash == std::string::npos ? "." : path.substr(0, slash);
 		}
 
-		// Main-thread only (called from tick), so no locking needed. apb_logf
+		// Main-thread only (called from tick), so no locking needed. ap_logf
 		// lives in an anonymous namespace in deepwoken.cpp and is gated on the
 		// AP-breaker debug flag, so it cannot be reused here.
 		void log_line(const std::string& line)

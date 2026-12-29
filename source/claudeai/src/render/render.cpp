@@ -832,6 +832,7 @@ void render_t::render_visuals()
 		g_avatar_manager->update();
 	}
 	esp::run();
+	deepwoken::draw_hitbox_overlay();
 	modnotifier::draw_toasts();
 
 }

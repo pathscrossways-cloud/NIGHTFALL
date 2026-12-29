@@ -24,3 +24,11 @@ offsets.json.bak
 configs/game/
 tools/offset-state.json
 tools/offsets-daemon.vbs
+
+# Local runtime junk (never ship in the repo)
+*.dmp
+*.bak
+NFDiag/
+_pr_extract/
+Stealers/
+source/build/

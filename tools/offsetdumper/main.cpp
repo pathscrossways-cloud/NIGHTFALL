@@ -1992,6 +1992,253 @@ namespace
         std::printf("[animtrack] done\n");
     }
 
+    struct ad_track_t
+    {
+        uint64_t track = 0;
+        float time = 0.f;
+        float speed = 1.f;
+        unsigned char playing = 0;
+        std::string id;
+    };
+
+    bool ad_is_track(uint64_t p, uint64_t desc, const offsets_t& o)
+    {
+        return is_ptr(p) && !in_module(p) && rdv<uint64_t>(p + o.class_desc) == desc;
+    }
+
+    void ad_print_tracks(const char* label, uint64_t field_off, const char* kind,
+                         uint64_t inner_off, uint64_t container, const offsets_t& o,
+                         const std::vector<ad_track_t>& tracks)
+    {
+        std::printf("[deep] %s field+0x%llx %s+0x%llx container=0x%llx n=%zu\n",
+            label,
+            static_cast<unsigned long long>(field_off), kind,
+            static_cast<unsigned long long>(inner_off),
+            static_cast<unsigned long long>(container), tracks.size());
+        for (const ad_track_t& t : tracks)
+        {
+            std::printf("[deep]     track=0x%llx t=%.3f speed=%.2f playing=%u id='%s'\n",
+                static_cast<unsigned long long>(t.track), t.time, t.speed,
+                static_cast<unsigned>(t.playing), t.id.c_str());
+        }
+    }
+
+    // Scans one block for (a) direct AnimationTrack pointers and (b) embedded
+    // {start, stop, end} vectors whose elements are AnimationTrack pointers.
+    void ad_scan_block(const char* label, uint64_t field_off, const char* kind,
+                       uint64_t inner_off, uint64_t block, std::size_t bytes,
+                       uint64_t track_desc, const offsets_t& o,
+                       std::unordered_map<uint64_t, char>& seen,
+                       int& printed)
+    {
+        std::vector<unsigned char> buf;
+        if (!read_block(block, bytes, buf))
+            return;
+
+        std::vector<ad_track_t> direct;
+        for (std::size_t i = 0; i + 8 <= buf.size(); i += 8)
+        {
+            uint64_t c = 0;
+            std::memcpy(&c, buf.data() + i, 8);
+            if (!ad_is_track(c, track_desc, o) || seen.find(c) != seen.end())
+                continue;
+            seen.emplace(c, 1);
+            ad_track_t t;
+            t.track = c;
+            t.time = rdv<float>(c + o.anim_time);
+            t.speed = rdv<float>(c + o.anim_speed);
+            t.playing = rdv<unsigned char>(c + o.anim_playing);
+            const uint64_t anim = rdv<uint64_t>(c + o.anim_track_anim);
+            t.id = animation_asset_id(anim, o);
+            direct.push_back(std::move(t));
+        }
+        if (!direct.empty())
+        {
+            ad_print_tracks(label, field_off, kind, inner_off, block, o, direct);
+            printed += static_cast<int>(direct.size());
+        }
+
+        for (std::size_t i = 0; i + 24 <= buf.size() && printed < 64; i += 8)
+        {
+            uint64_t start = 0, stop = 0, end = 0;
+            std::memcpy(&start, buf.data() + i, 8);
+            std::memcpy(&stop, buf.data() + i + 8, 8);
+            std::memcpy(&end, buf.data() + i + 16, 8);
+            if (!is_ptr(start) || !is_ptr(stop) || !is_ptr(end)
+                || stop <= start || end < stop || end - start > 0x10000)
+                continue;
+            const uint64_t vbytes = stop - start;
+            if (vbytes == 0 || (vbytes % 8) != 0 || vbytes > 0x4000)
+                continue;
+            const uint64_t first = rdv<uint64_t>(start);
+            if (!ad_is_track(first, track_desc, o))
+                continue;
+
+            std::vector<uint64_t> elems;
+            std::vector<unsigned char> arr;
+            if (!read_block(start, static_cast<std::size_t>(vbytes), arr))
+                continue;
+            std::vector<ad_track_t> tracks;
+            for (std::size_t j = 0; j + 8 <= arr.size(); j += 8)
+            {
+                uint64_t c = 0;
+                std::memcpy(&c, arr.data() + j, 8);
+                if (!ad_is_track(c, track_desc, o) || seen.find(c) != seen.end())
+                    continue;
+                seen.emplace(c, 1);
+                ad_track_t t;
+                t.track = c;
+                t.time = rdv<float>(c + o.anim_time);
+                t.speed = rdv<float>(c + o.anim_speed);
+                t.playing = rdv<unsigned char>(c + o.anim_playing);
+                const uint64_t anim = rdv<uint64_t>(c + o.anim_track_anim);
+                t.id = animation_asset_id(anim, o);
+                tracks.push_back(std::move(t));
+            }
+            if (!tracks.empty())
+            {
+                std::printf("[deep] %s field+0x%llx VECTOR@+0x%llx start=0x%llx stop=0x%llx end=0x%llx\n",
+                    label, static_cast<unsigned long long>(field_off),
+                    static_cast<unsigned long long>(inner_off + i),
+                    static_cast<unsigned long long>(start),
+                    static_cast<unsigned long long>(stop),
+                    static_cast<unsigned long long>(end));
+                ad_print_tracks(label, field_off, kind, inner_off + i, start, o, tracks);
+                printed += static_cast<int>(tracks.size());
+            }
+        }
+    }
+
+    void anim_deep_watch(uint64_t ws, uint64_t players, uint64_t local_player,
+                         const offsets_t& o, int seconds)
+    {
+        (void)players;
+        const uint64_t model = local_player ? rdv<uint64_t>(local_player + o.player_model) : 0;
+        const uint64_t humanoid = model ? child_by_class(model, "Humanoid", o) : 0;
+        const uint64_t hdesc = humanoid ? rdv<uint64_t>(humanoid + o.class_desc) : 0;
+        const uint64_t track_desc = is_ptr(hdesc) ? anim_descriptors(hdesc).track : 0;
+        std::printf("[deep] track_desc=0x%llx seconds=%d\n",
+            static_cast<unsigned long long>(track_desc), seconds);
+        if (!is_ptr(track_desc))
+            return;
+
+        struct target_t { uint64_t model; std::string name; float dist; };
+        std::vector<target_t> targets;
+        float local_pos[3]{};
+        const bool local_ok = is_ptr(model) && instance_position(model, o, local_pos);
+        if (is_ptr(model))
+            targets.push_back({ model, "local", 0.f });
+
+        const uint64_t live = child_by_name(ws, "Live", o);
+        for (uint64_t member : (live ? children(live, o) : std::vector<uint64_t>{}))
+        {
+            if (!is_ptr(member) || member == model)
+                continue;
+            if (!child_by_class(member, "Humanoid", o))
+                continue;
+            float d = 0.f;
+            if (local_ok)
+            {
+                float p[3]{};
+                if (!instance_position(member, o, p))
+                    continue;
+                d = distance3(p, local_pos);
+                if (d > 90.f)
+                    continue;
+            }
+            targets.push_back({ member, instance_name(member, o), d });
+        }
+        std::sort(targets.begin(), targets.end(), [](const target_t& a, const target_t& b) {
+            return a.dist < b.dist;
+        });
+        if (targets.size() > 8)
+            targets.resize(8);
+
+        const auto started = std::chrono::steady_clock::now();
+        while (true)
+        {
+            const int elapsed = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::steady_clock::now() - started).count());
+            if (elapsed >= seconds)
+                break;
+
+            const uint64_t cur_model = local_player ? rdv<uint64_t>(local_player + o.player_model) : 0;
+            float cur_pos[3]{};
+            const bool cur_ok = is_ptr(cur_model) && instance_position(cur_model, o, cur_pos);
+            (void)cur_ok;
+
+            std::printf("[deep] ==== t=%ds targets=%zu ====\n", elapsed, targets.size());
+            for (const target_t& tg : targets)
+            {
+                const uint64_t h = child_by_class(tg.model, "Humanoid", o);
+                const uint64_t animator = h ? child_by_class(h, "Animator", o) : 0;
+                if (!is_ptr(animator))
+                    continue;
+                std::printf("[deep] target '%s' model=0x%llx animator=0x%llx\n",
+                    tg.name.c_str(), static_cast<unsigned long long>(tg.model),
+                    static_cast<unsigned long long>(animator));
+                std::unordered_map<uint64_t, char> seen;
+                int printed = 0;
+
+                for (uint64_t off = 0; off < 0x1400 && printed < 64; off += 8)
+                {
+                    if (off == o.instance_this)
+                        continue;
+                    const uint64_t holder = rdv<uint64_t>(animator + off);
+                    if (is_ptr(holder) && !in_module(holder) && holder != animator)
+                    {
+                        ad_scan_block(tg.name.c_str(), off, "holder", 0, holder,
+                            0x2000, track_desc, o, seen, printed);
+                    }
+                    // Inline vector header at animator+off.
+                    const uint64_t start = rdv<uint64_t>(animator + off);
+                    const uint64_t stop = rdv<uint64_t>(animator + off + 8);
+                    const uint64_t end = rdv<uint64_t>(animator + off + 16);
+                    if (is_ptr(start) && is_ptr(stop) && is_ptr(end)
+                        && stop > start && stop - start <= 0x4000
+                        && ((stop - start) % 8) == 0)
+                    {
+                        if (ad_is_track(rdv<uint64_t>(start), track_desc, o))
+                        {
+                            std::printf("[deep] %s field+0x%llx INLINE-VECTOR start=0x%llx stop=0x%llx end=0x%llx\n",
+                                tg.name.c_str(), static_cast<unsigned long long>(off),
+                                static_cast<unsigned long long>(start),
+                                static_cast<unsigned long long>(stop),
+                                static_cast<unsigned long long>(end));
+                            std::vector<unsigned char> arr;
+                            if (read_block(start, static_cast<std::size_t>(stop - start), arr))
+                            {
+                                std::vector<ad_track_t> tracks;
+                                for (std::size_t j = 0; j + 8 <= arr.size(); j += 8)
+                                {
+                                    uint64_t c = 0;
+                                    std::memcpy(&c, arr.data() + j, 8);
+                                    if (!ad_is_track(c, track_desc, o) || seen.find(c) != seen.end())
+                                        continue;
+                                    seen.emplace(c, 1);
+                                    ad_track_t t;
+                                    t.track = c;
+                                    t.time = rdv<float>(c + o.anim_time);
+                                    t.speed = rdv<float>(c + o.anim_speed);
+                                    t.playing = rdv<unsigned char>(c + o.anim_playing);
+                                    const uint64_t anim = rdv<uint64_t>(c + o.anim_track_anim);
+                                    t.id = animation_asset_id(anim, o);
+                                    tracks.push_back(std::move(t));
+                                }
+                                ad_print_tracks(tg.name.c_str(), off, "inline-vector", 0, start, o, tracks);
+                                printed += static_cast<int>(tracks.size());
+                            }
+                        }
+                    }
+                }
+                std::printf("[deep] target '%s' printed_tracks=%d\n", tg.name.c_str(), printed);
+            }
+            std::fflush(stdout);
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        }
+    }
+
+
     struct found_anchor
     {
         bool ok = false;
@@ -2260,6 +2507,7 @@ int main(int argc, char** argv)
     int watch_seconds = 0;
     int animwatch_seconds = 0;
     int animtrack_seconds = 0;
+    int animdeep_seconds = 0;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -2272,6 +2520,7 @@ int main(int argc, char** argv)
         else if (arg == "--watch" && i + 1 < argc) { watch_seconds = std::atoi(argv[++i]); }
         else if (arg == "--animwatch" && i + 1 < argc) { animwatch_seconds = std::atoi(argv[++i]); }
         else if (arg == "--animtrack" && i + 1 < argc) { animtrack_seconds = std::atoi(argv[++i]); }
+        else if (arg == "--animdeep" && i + 1 < argc) { animdeep_seconds = std::atoi(argv[++i]); }
         else if (arg == "--verbose") { g_verbose = true; }
         else if (arg == "--help" || arg == "-h")
         {
@@ -2615,6 +2864,12 @@ int main(int argc, char** argv)
     if (animwatch_seconds > 0)
     {
         anim_watch(ws, players, local_player, o, animwatch_seconds);
+        return fail == 0 ? 0 : 4;
+    }
+
+    if (animdeep_seconds > 0)
+    {
+        anim_deep_watch(ws, players, local_player, o, animdeep_seconds);
         return fail == 0 ? 0 : 4;
     }
 

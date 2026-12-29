@@ -1,5 +1,5 @@
 {
-    "latest":  "1.7.9",
-    "asset":  "",
-    "notes":  "Loading fix: refresh same-version offset caches when GitHub differs, validate FakeDataModel candidates end-to-end, recover from alternate slots, and fail with diagnostics instead of waiting forever. Hardened dumper slot selection."
+    "latest": "1.8.0",
+    "asset": "",
+    "notes": "Auto Parry: optional human-timing mode (recording + confirmed rows), global per-user AP vault (%LOCALAPPDATA%\\NIGHTFALL\\autoparry) with atomic saves, trusted learned rows with variant slot and row-switch on repeated failures, static rows authoritative only at reference speed, untrusted row correction, offsets auto-rebase for Roblox client version-52ce6b53b208434f."
 }

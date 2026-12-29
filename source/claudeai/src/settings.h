@@ -179,19 +179,52 @@ namespace settings
 
 	namespace deepwoken
 	{
-		// --- AP breaker (external, input only; default OFF) -------------
-		// Disrupts an opponent's auto-parry by timed input feints/movement
-		// (SendInput only; no animation playback/memory writes). Adapted
-		// from the reference scripts' trigger/method structure: Palantir
-		// methods, PR break-on conditions + varying patterns.
-		inline bool ap_breaker{ false };
-		inline int  ap_breaker_method{ 0 };      // 0=Feint(M1->M2) 1=Movement(roll/jump) 2=Mixed
-		inline int  ap_breaker_intensity{ 3 };  // 1..10 -> burst length (2-3) + quiet-gap range within validator caps (see apb_tick)
-		inline float ap_breaker_range{ 14.0f };
-		inline bool apb_break_on_idle{ true };   // target not playing a known attack anim
-		inline bool apb_break_on_after{ true };  // within 1.5s after target's attack anim was seen
-		inline bool apb_varying{ true };         // randomize pattern + delay per activation
-		inline bool ap_breaker_debug{ false };   // deepwoken-apbreaker.log next to the exe
+		// --- auto parry (live; log-gated diagnostics) ----------------------
+		// Live pressing is implemented: calibrated Timing actions send the
+		// configured key at clip_start + when. Uncalibrated rows only log.
+		// There is no mandatory shadow/dry-run switch.
+		inline bool auto_parry{ false };
+		inline bool auto_parry_debug{ false };  // deepwoken-autoparry.log next to the exe
+		inline bool ap_debug_hitbox{ false };   // draw caught/unknown attack hitboxes + local body box
+		inline int  parry_key{ 'F' };
+		inline int  block_key{ 'F' };
+		inline int  dodge_key_setting{ 'Q' };
+		inline float auto_parry_range{ 14.0f };
+		inline int  auto_parry_bias_ms{ 0 };
+		inline int  auto_parry_jitter_ms{ 0 };
+		inline float auto_parry_facing_dot{ 0.35f };
+		inline int  auto_parry_poll_ms{ 3 };
+		inline int  auto_parry_max_targets{ 3 };
+		inline int  auto_parry_punishable_ms{ 0 };  // reference Timing.punishable (0=off until spreadsheet)
+		inline int  auto_parry_after_ms{ 0 };       // reference Timing.after (0=off until spreadsheet)
+		inline bool auto_parry_repeat{ false };     // reference Timing.rpue repeat-parry (logged in shadow)
+		inline bool ap_fallback_block{ true };      // Parry on cooldown -> hold Block
+		inline bool ap_fallback_dodge{ true };      // Parry on cooldown -> roll (Dodge)
+		inline bool ap_fallback_vent{ false };      // Parry on cooldown -> Vent (G)
+		inline bool ap_roll_cancel{ true };         // Dodge action -> roll cancel (M2 feint after roll starts)
+		inline int  ap_roll_cancel_delay_ms{ 100 }; // delay from dodge press to M2 feint (script RollCancelDelay 0.1s)
+		inline int  ap_block_hold_ms{ 120 };        // short block hold: F up quickly, never a long F hold
+		inline int  ap_tap_hold_ms{ 10 };           // parry key-down tap from the actual press (short tap; up before the game can latch block)
+		inline int  ap_dodge_hold_ms{ 100 };        // dodge key-down (reference releases Q after 0.1s)
+		inline int  ap_vent_hold_ms{ 100 };         // vent key-down (reference releases G after 0.1s)
+		inline int  ap_roll_cancel_hold_ms{ 50 };   // M2 feint hold after the roll starts (reference 0.05s)
+		inline bool ap_use_state_checks{ true };    // Tempo / BreakMeter gates from reference StateListener
+		inline int  ap_vent_min_tempo{ 40 };        // reference StateListener.cvent: Tempo.Value >= 40
+		inline float ap_block_max_break_ratio{ 0.6f }; // reference StateListener.cblock: BreakMeter <= 0.6
+		inline int  ap_tap_jitter_ms{ 5 };          // +/- jitter on the tap hold
+		inline int  ap_max_late_ms{ 70 };           // a parry later than due+this is skipped (stale task, no mash)
+		inline int  ap_attempt_resolve_ms{ 160 };   // wait this long past the expected hit before a clean press frees parry
+		inline int  ap_press_gap_ms{ 30 };          // minimum spacing between two parry taps (same-swing repeats are already deduped)
+		inline int  ap_parry_cd_ms{ 350 };          // own parry lock after a clean (no-damage) parry
+		inline int  ap_parry_fail_lock_ms{ 1200 };  // game's real whiffed-parry cooldown (1.2s); prevents fail cascades
+		inline int  ap_dodge_cooldown_ms{ 300 };    // own roll cooldown estimate; short enough for a second roll-cancel fallback
+		inline int  ap_fallback_dodge_attempts{ 2 }; // consecutive roll-cancel fallbacks before block/vent
+		inline int  ap_vent_cooldown_ms{ 8000 };    // script StateListener.cvent: 8s vent cooldown
+		inline float ap_latency_ms{ 0.0f };         // extra one-way latency subtracted at schedule time (0=off)
+		inline int  ap_lead_ms{ 96 };              // press this early: covers RTT + input latency (reference subtracts full RTT)
+	inline int  ap_windup_ms{ 0 };              // extra global windup shift added to every scheduled when (per-anim windups live in anim_windup.hpp)
+	inline bool ap_human_timing{ false };      // optional human timing mode: pause auto presses, record manual parry press delays per attack and schedule from them
+	inline int  ap_post_parry_guard_ms{ 90 };   // drop enemy recoil clips (speed .80-.92) whose clip_start sits within +/-this of a pending clean parry hit; 0=off
 		inline int  roll_key{ 'Q' };             // APB roll pattern key (dodge_key())
 
 		// --- auto assassination -------------------------------------------

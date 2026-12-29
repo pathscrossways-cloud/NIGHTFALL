@@ -33,9 +33,13 @@ namespace deepwoken
 		rbx::instance_t instance{};
 		std::string name{};
 		math::vector3 position{};
+		math::vector3 velocity{};
 		math::vector3 facing{};
+		math::matrix3 rotation{};
 		box_t bounds{};
 		bool facing_valid{ false };
+		bool rotation_valid{ false };
+		bool velocity_valid{ false };
 		float distance{ 0.f };
 		float health{ 0.f };
 		float max_health{ 0.f };
@@ -50,9 +54,12 @@ namespace deepwoken
 		std::vector<entity_t> chests{};
 		std::vector<entity_t> campfires{};
 		math::vector3 local_position{};
+		math::vector3 local_velocity{};
+		box_t local_bounds{};
 		float local_health{ 0.f };
 		float local_max_health{ 0.f };
 		bool local_valid{ false };
+		bool local_velocity_valid{ false };
 		uint64_t sequence{ 0 };
 	};
 
@@ -66,6 +73,11 @@ namespace deepwoken
 	// Deepwoken Combat-page content (AP breaker + auto assassination),
 	// called from Menu::DrawMenu() when the game is Deepwoken.
 	void draw_combat_menu();
+
+	// Render-thread overlay: attack hitboxes from swings caught by the
+	// auto-parry observer, plus the local body box. No-op unless
+	// settings::deepwoken::ap_debug_hitbox is on.
+	void draw_hitbox_overlay();
 
 	// Copy of the latest scan (thread-safe).
 	snapshot_t snapshot();
