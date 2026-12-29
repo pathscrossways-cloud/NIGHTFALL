@@ -2,7 +2,7 @@
 /* =============================================================
 /*  Built-in offset defaults (fallback when offsets.json is missing
 /*  or invalid). Originally generated from a public third-party dump
-/*  for Roblox client version-2c6fd5e09aaf4cfa (0.748.0); the live
+/*  for Roblox client version-52ce6b53b208434f; the live
 /*  values are maintained by the local dumper - see OFFSETS.md.
 /*  Total Offsets   : 394
 /* =============================================================
@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <string>
 namespace Offsets {
-    inline std::string ClientVersion = "version-2c6fd5e09aaf4cfa";
+    inline std::string ClientVersion = "version-52ce6b53b208434f";
 
     namespace AirProperties {
         inline uintptr_t AirDensity = 0x18;
@@ -30,7 +30,7 @@ namespace Offsets {
     namespace Animator {
         // Structurally recovered by nf-offsetdumper and written to offsets.json.
         // 0 means "not yet recovered"; readers must treat 0 as no container.
-        inline uintptr_t ActiveAnimations = 0x0;
+        inline uintptr_t ActiveAnimations = 0x618;
     }
 
     namespace Atmosphere {
@@ -173,7 +173,7 @@ namespace Offsets {
     }
 
     namespace FakeDataModel {
-        inline uintptr_t Pointer = 0x8e16368;
+        inline uintptr_t Pointer = 0x940d350;
         inline uintptr_t RealDataModel = 0x1f8;
     }
 
@@ -403,7 +403,7 @@ namespace Offsets {
         inline uintptr_t LocalPlayer = 0x118;
         inline uintptr_t MaxZoomDistance = 0x370;
         inline uintptr_t MinZoomDistance = 0x374;
-        inline uintptr_t ModelInstance = 0x2a0;
+        inline uintptr_t ModelInstance = 0x2d0;
         inline uintptr_t Mouse = 0x1278;
         inline uintptr_t NameDisplayDistance = 0x3b0;
         inline uintptr_t Team = 0x2e0;
@@ -599,7 +599,7 @@ namespace Offsets {
     namespace VisualEngine {
         inline uintptr_t Dimensions = 0xb10;
         inline uintptr_t FakeDataModel = 0xaf0;
-        inline uintptr_t Pointer = 0x8896b98;
+        inline uintptr_t Pointer = 0x8e87878;
         inline uintptr_t RenderView = 0xc50;
         inline uintptr_t ViewMatrix = 0x1b0;
     }
@@ -615,7 +615,7 @@ namespace Offsets {
     }
 
     namespace Workspace {
-        inline uintptr_t CurrentCamera = 0x4a0;
+        inline uintptr_t CurrentCamera = 0x4d0;
         inline uintptr_t DistributedGameTime = 0x4c0;
         inline uintptr_t ReadOnlyGravity = 0x9c8;
         inline uintptr_t World = 0x3f8;

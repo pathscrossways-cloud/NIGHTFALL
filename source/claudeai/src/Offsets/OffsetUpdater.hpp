@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -263,6 +264,35 @@ namespace OffsetUpdater {
         return true;
     }
 
+    // Writes to the first writable candidate path (exe dir first, then the
+    // per-user fallback). An unsigned exe dropped into a folder that Defender
+    // or the ACLs refuse to let it write still keeps working offsets.
+    inline bool WriteAtomicAny(const std::vector<std::string>& paths, const std::string& data,
+                               std::string& savedPath, std::string& error) {
+        namespace fs = std::filesystem;
+        error.clear();
+        savedPath.clear();
+
+        for (const std::string& candidate : paths) {
+            const fs::path parent = fs::path(candidate).parent_path();
+            if (!parent.empty()) {
+                std::error_code ec;
+                fs::create_directories(parent, ec);
+            }
+
+            std::string candidateError;
+            if (WriteAtomic(candidate, data, candidateError)) {
+                savedPath = candidate;
+                return true;
+            }
+
+            if (error.empty())
+                error = candidateError + " (" + candidate + ")";
+        }
+
+        return false;
+    }
+
     inline bool GetJsonVersion(const nlohmann::json& json, std::string& version) {
         if (!json.is_object())
             return false;
@@ -452,51 +482,77 @@ namespace OffsetUpdater {
             return result;
         }
 
-        std::string cachedVersion = ReadCachedVersion(path);
-        if (cachedVersion == runningVersion) {
+        const std::vector<std::string> candidates = OffsetLoader::CandidatePaths(path);
+        std::string cachedPath;
+        std::string cachedContent;
+        std::string cachedVersion;
+        std::string cachedValidatedVersion;
+        bool cachedValid = false;
+
+        for (const std::string& candidate : candidates) {
             std::string content;
-            std::string error;
-            std::string validatedVersion;
-            if (ReadFile(path, content) &&
-                ValidateOffsets(content, runningVersion, validatedVersion, error)) {
-                // A matching Roblox version string is not enough: an earlier
-                // automatic dump may contain the same version but a wrong
-                // pointer value. Always compare against the pinned remote
-                // dump; only reuse the cache when it is identical (or when
-                // the remote check is unavailable).
-                const std::string pinnedUrl = MakeVersionedUrl(ProviderUrl(), runningVersion);
-                if (!pinnedUrl.empty()) {
-                    std::string remoteBody;
-                    std::string remoteError;
-                    std::string remoteVersion;
-                    if (HttpGet(pinnedUrl, remoteBody, remoteError) &&
-                        ValidateOffsets(remoteBody, runningVersion, remoteVersion, remoteError)) {
-                        if (remoteBody == content) {
-                            result.ok = true;
-                            result.version = validatedVersion;
-                            result.message = "cached offsets match " + runningVersion;
-                            return result;
-                        }
-                        printf("[offsets] Cached %s dump differs from GitHub; refreshing it.\n",
-                               runningVersion.c_str());
-                        std::string writeError;
-                        if (WriteAtomic(path, remoteBody, writeError)) {
-                            result.ok = true;
-                            result.downloaded = true;
-                            result.version = remoteVersion;
-                            result.message = "updated offsets to " + remoteVersion;
-                            return result;
-                        }
-                        result.message = "cached offsets differ from GitHub but refresh failed: " + writeError;
+            if (!ReadFile(candidate, content) || content.empty())
+                continue;
+
+            std::string candidateVersion;
+            std::string validateError;
+            std::string validated;
+            if (ValidateOffsets(content, runningVersion, validated, validateError)) {
+                cachedPath = candidate;
+                cachedContent = std::move(content);
+                cachedVersion = validated;
+                cachedValidatedVersion = validated;
+                cachedValid = true;
+                break;
+            }
+
+            // Remember the stale version so the log can still say what was cached.
+            if (cachedVersion.empty()) {
+                std::string anyVersion = ReadCachedVersion(candidate);
+                if (!anyVersion.empty())
+                    cachedVersion = anyVersion;
+            }
+        }
+
+        if (cachedValid) {
+            // A matching Roblox version string is not enough: an earlier
+            // automatic dump may contain the same version but a wrong
+            // pointer value. Always compare against the pinned remote
+            // dump; only reuse the cache when it is identical (or when
+            // the remote check is unavailable).
+            const std::string pinnedUrl = MakeVersionedUrl(ProviderUrl(), runningVersion);
+            if (!pinnedUrl.empty()) {
+                std::string remoteBody;
+                std::string remoteError;
+                std::string remoteVersion;
+                if (HttpGet(pinnedUrl, remoteBody, remoteError) &&
+                    ValidateOffsets(remoteBody, runningVersion, remoteVersion, remoteError)) {
+                    if (remoteBody == cachedContent) {
+                        result.ok = true;
+                        result.version = cachedValidatedVersion;
+                        result.message = "cached offsets match " + runningVersion;
                         return result;
                     }
+                    printf("[offsets] Cached %s dump differs from GitHub; refreshing it.\n",
+                           runningVersion.c_str());
+                    std::string writeError;
+                    std::string savedPath;
+                    if (WriteAtomicAny(candidates, remoteBody, savedPath, writeError)) {
+                        result.ok = true;
+                        result.downloaded = true;
+                        result.version = remoteVersion;
+                        result.message = "updated offsets to " + remoteVersion;
+                        return result;
+                    }
+                    result.message = "cached offsets differ from GitHub but refresh failed: " + writeError;
+                    return result;
                 }
-
-                result.ok = true;
-                result.version = validatedVersion;
-                result.message = "cached offsets match " + runningVersion;
-                return result;
             }
+
+            result.ok = true;
+            result.version = cachedValidatedVersion;
+            result.message = "cached offsets match " + runningVersion;
+            return result;
         }
 
         std::string url = ProviderUrl();
@@ -535,7 +591,8 @@ namespace OffsetUpdater {
             body.swap(versionedBody);
         }
 
-        if (!WriteAtomic(path, body, error)) {
+        std::string savedPath;
+        if (!WriteAtomicAny(candidates, body, savedPath, error)) {
             result.message = "could not save offsets.json: " + error;
             return result;
         }
@@ -544,6 +601,8 @@ namespace OffsetUpdater {
         result.downloaded = true;
         result.version = version;
         result.message = "updated offsets to " + version;
+        if (savedPath != path)
+            result.message += " (stored at " + savedPath + ")";
         return result;
     }
 
@@ -591,7 +650,8 @@ namespace OffsetUpdater {
             body.swap(versionedBody);
         }
 
-        if (!WriteAtomic(path, body, error)) {
+        std::string savedPath;
+        if (!WriteAtomicAny(OffsetLoader::CandidatePaths(path), body, savedPath, error)) {
             result.message = "could not save offsets.json: " + error;
             return result;
         }
@@ -600,6 +660,8 @@ namespace OffsetUpdater {
         result.downloaded = true;
         result.version = version;
         result.message = "updated offsets to " + version;
+        if (savedPath != path)
+            result.message += " (stored at " + savedPath + ")";
         return result;
     }
 

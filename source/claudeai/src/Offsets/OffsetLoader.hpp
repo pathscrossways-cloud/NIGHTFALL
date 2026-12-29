@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 #include <fstream>
 #include <sstream>
 #include <cstdint>
@@ -18,21 +19,47 @@ namespace OffsetLoader {
     inline std::string g_ExpectedVersion;
     inline bool g_LoadedFromJson = false;
 
+    // Per-user writable directory used when the exe directory is read-only
+    // (Downloads/Desktop protected by AV, Program Files, zip preview, ...).
+    inline std::string UserDataDir() {
+#ifdef _WIN32
+        char env[MAX_PATH] = {};
+        DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", env, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            std::string dir(env, n);
+            if (!dir.empty())
+                return dir + "\\NIGHTFALL";
+        }
+        char tmp[MAX_PATH] = {};
+        DWORD tn = GetEnvironmentVariableA("TEMP", tmp, MAX_PATH);
+        if (tn > 0 && tn < MAX_PATH && tn < MAX_PATH) {
+            std::string dir(tmp, tn);
+            if (!dir.empty())
+                return dir + "\\NIGHTFALL";
+        }
+#endif
+        return {};
+    }
+
+    // Search order for offsets.json: next to the exe first, then the per-user
+    // fallback directory. Writing tries the same order.
+    inline std::vector<std::string> CandidatePaths(const std::string& primary = "offsets.json") {
+        std::vector<std::string> paths;
+        paths.push_back(primary);
+        const std::string user = UserDataDir();
+        if (!user.empty()) {
+            const std::string fallback = user + "\\offsets.json";
+            if (fallback != primary)
+                paths.push_back(fallback);
+        }
+        return paths;
+    }
+
     inline void EnsureOffsetsFolder(const std::string& path = "offsets.json") {
-        namespace fs = std::filesystem;
-        fs::path jsonPath(path);
-        fs::path dir = jsonPath.parent_path();
-
-        if (!dir.empty() && !fs::exists(dir)) {
-            fs::create_directories(dir);
-            printf("Created %s folder\n", dir.string().c_str());
-        }
-
-        if (!fs::exists(jsonPath)) {
-            std::ofstream f(jsonPath);
-            f.close();
-            printf("Created empty %s (place your offsets here)\n", path.c_str());
-        }
+        // Intentionally does not create an empty placeholder: a present-but-empty
+        // offsets.json used to hide the built-in defaults and looked like a load
+        // failure. Missing files are handled by CandidatePaths().
+        (void)path;
     }
 
     // ---- loader macros (undefined at the bottom of the function) ----
@@ -43,33 +70,44 @@ namespace OffsetLoader {
 
     // Returns: 0 = no JSON (using defaults), 1 = loaded from JSON, -1 = JSON exists but parse error
     inline int LoadOffsets(const std::string& path = "offsets.json") {
-        EnsureOffsetsFolder(path);
-
-        std::ifstream file(path);
-        if (!file.is_open()) {
-            return 0;
-        }
-
-        std::stringstream buffer;
-        buffer << file.rdbuf();
-        std::string content = buffer.str();
-
-        if (content.empty() || content.find_first_not_of(" \t\n\r") == std::string::npos) {
-            return 0;
-        }
-
+        const std::vector<std::string> paths = CandidatePaths(path);
         nlohmann::json j;
-        try {
-            j = nlohmann::json::parse(content);
-        }
-        catch (const std::exception& e) {
-            printf("OffsetLoader: JSON parse error in %s: %s\n", path.c_str(), e.what());
-            return -1;
+        bool parsed = false;
+        bool saw_parse_error = false;
+        std::string parsed_path;
+
+        for (const std::string& candidate : paths) {
+            std::ifstream file(candidate);
+            if (!file.is_open())
+                continue;
+
+            std::stringstream buffer;
+            buffer << file.rdbuf();
+            const std::string content = buffer.str();
+
+            if (content.empty() || content.find_first_not_of(" \t\n\r") == std::string::npos)
+                continue;
+
+            try {
+                nlohmann::json candidate_json = nlohmann::json::parse(content);
+                if (candidate_json.empty() || !candidate_json.is_object())
+                    continue;
+                j = std::move(candidate_json);
+                parsed = true;
+                parsed_path = candidate;
+                break;
+            }
+            catch (const std::exception& e) {
+                printf("OffsetLoader: JSON parse error in %s: %s\n", candidate.c_str(), e.what());
+                saw_parse_error = true;
+            }
         }
 
-        if (j.empty() || !j.is_object()) {
-            return 0;
-        }
+        if (!parsed)
+            return saw_parse_error ? -1 : 0;
+
+        if (parsed_path != path)
+            printf("[offsets] Using cached offsets at %s\n", parsed_path.c_str());
 
         int loaded = 0;
 
