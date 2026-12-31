@@ -1,5 +1,5 @@
 {
-    "latest": "1.8.6",
+    "latest": "1.8.7",
     "asset": "",
-    "notes": "No Fog + Fullbright (Palantir parity: FogStart/FogEnd 9e9, Atmosphere cleared; Ambient/Outdoor/Brightness/Exposure from FullBrightLevel) and a Noclip bypass lab: debug log + live panel (flag resets, verify fails, speed, snap-backs, humanoid/controller state), opt-in Clear CanQuery/CanTouch, Clear Nearby World Parts, and direct ControllerManager ActiveController force."
+    "notes": "Noclip: Position Bypass (camera-relative WASD/Space/Ctrl root position writes, gravity off) because Deepwoken's movement controller blocks flag-only noclip + auto AirController force + PART flag debug. Auto Parry: fix swing_canceled false rejections (attack tracks live in fallback holder offsets, not the 0x4c0 list) so scheduled parries actually dispatch."
 }

@@ -653,7 +653,7 @@ namespace
 		if (!ctrl.manager || !ctrl.offset)
 			return false;
 
-		const int mode = settings::movement::noclip::debug_controller_mode; // 0 off, 1 air, 2 ground
+		const int mode = settings::movement::noclip::controller_mode; // 0 off, 1 air, 2 ground
 		if (!allow || mode == 0)
 		{
 			if (ctrl.forced && ctrl.saved_original)
@@ -735,6 +735,59 @@ namespace
 		}
 	}
 
+	// Camera-relative WASD/Space/Ctrl position bypass. The physics controller
+	// blocks walking into walls even with PrimitiveFlags::CanCollide cleared
+	// (live log: velocity 9.9 studs/s into a wall, position delta 0.03), so
+	// this moves the root primitive directly: zero gravity, zero linear
+	// velocity, position advanced by the camera-rotated input vector.
+	struct bypass_keys_t
+	{
+		bool any{ false };
+		math::vector3 dir{};
+	};
+
+	bypass_keys_t read_bypass_keys()
+	{
+		bypass_keys_t keys{};
+		if (GetAsyncKeyState('W') & 0x8000) { keys.dir.z -= 1.0f; keys.any = true; }
+		if (GetAsyncKeyState('S') & 0x8000) { keys.dir.z += 1.0f; keys.any = true; }
+		if (GetAsyncKeyState('A') & 0x8000) { keys.dir.x -= 1.0f; keys.any = true; }
+		if (GetAsyncKeyState('D') & 0x8000) { keys.dir.x += 1.0f; keys.any = true; }
+		if (GetAsyncKeyState(VK_SPACE) & 0x8000) { keys.dir.y += 1.0f; keys.any = true; }
+		if (GetAsyncKeyState(VK_LCONTROL) & 0x8000) { keys.dir.y -= 1.0f; keys.any = true; }
+		return keys;
+	}
+
+	void apply_position_bypass(std::uint64_t root_prim, float dt,
+		float speed, const math::vector3& current_pos)
+	{
+		if (!root_prim)
+			return;
+		bypass_keys_t keys = read_bypass_keys();
+		math::vector3 next = current_pos;
+		if (keys.any && game::camera != 0)
+		{
+			math::vector3 dir = keys.dir.normalized();
+			try
+			{
+				const math::matrix3 rotation = memory->read<math::matrix3>(game::camera + Offsets::Camera::Rotation);
+				dir = rotation * dir;
+			}
+			catch (...) {}
+			const float clamped_speed = (std::clamp)(speed, 4.f, 400.f);
+			const float step = clamped_speed * dt;
+			next.x += dir.x * step;
+			next.y += dir.y * step;
+			next.z += dir.z * step;
+		}
+		try
+		{
+			memory->write<math::vector3>(root_prim + Offsets::Primitive::Position, next);
+			memory->write<math::vector3>(root_prim + Offsets::Primitive::AssemblyLinearVelocity, math::vector3{ 0.f, 0.f, 0.f });
+		}
+		catch (...) {}
+	}
+
 	void publish_snapshot(const movement::noclip::debug_state_t& snapshot)
 	{
 		std::lock_guard<std::mutex> lock(g_dbg_mtx);
@@ -809,6 +862,9 @@ void movement::noclip::run()
 	std::uint64_t next_scan_ms = 0;
 	std::uint64_t next_world_scan_ms = 0;
 	std::uint64_t next_trace_ms = 0;
+	std::uint64_t last_bypass_ms = 0;
+	bool bypass_gravity_zeroed = false;
+	bool bypass_was_moving = false;
 
 	// Root motion tracking for snap-back detection.
 	bool have_prev_motion = false;
@@ -901,6 +957,16 @@ void movement::noclip::run()
 				next_scan_ms = now + 300;
 				next_world_scan_ms = now;
 				dbg_log("CHARACTER 0x%llx parts=%zu", static_cast<unsigned long long>(character), parts.size());
+				if (settings::movement::noclip::debug)
+				{
+					for (const tracked_part_t& tp : parts)
+					{
+						dbg_log("PART name=%s prim=0x%llx flags=0x%02x orig_collide=%d",
+							tp.name.c_str(), static_cast<unsigned long long>(tp.primitive),
+							static_cast<unsigned>(tp.original_flags),
+							(tp.original_flags & collide_bit()) ? 1 : 0);
+					}
+				}
 			}
 			else if (now >= next_scan_ms)
 			{
@@ -965,10 +1031,11 @@ void movement::noclip::run()
 				if (!active)
 				{
 					active = true;
-					dbg_log("MODE active=1 tracked=%zu stealth=%d world=%d ctrl_mode=%d",
+					dbg_log("MODE active=1 tracked=%zu stealth=%d world=%d ctrl_mode=%d move_mode=%d move_speed=%.1f",
 						parts.size(), settings::movement::noclip::debug_stealth_flags ? 1 : 0,
 						settings::movement::noclip::debug_world_parts ? 1 : 0,
-						settings::movement::noclip::debug_controller_mode);
+						settings::movement::noclip::controller_mode,
+						settings::movement::noclip::move_mode, settings::movement::noclip::move_speed);
 				}
 			}
 			else
@@ -994,6 +1061,38 @@ void movement::noclip::run()
 					}
 					catch (...) {}
 				}
+			}
+
+			// --- position bypass (works with or without flag parity) -------
+			const bool bypass_wanted = effective && settings::movement::noclip::move_mode == 1 && have_root;
+			if (bypass_wanted)
+			{
+				if (!bypass_gravity_zeroed)
+				{
+					try { rbx::humanoid_t::write_gravity(0.0f); } catch (...) {}
+					bypass_gravity_zeroed = true;
+					last_bypass_ms = now;
+					bypass_was_moving = false;
+					dbg_log("BYPASS mode=position speed=%.1f gravity=0", settings::movement::noclip::move_speed);
+				}
+				const float dt = (last_bypass_ms != 0 && now > last_bypass_ms)
+					? (std::min)(0.05f, static_cast<float>(now - last_bypass_ms) / 1000.f)
+					: 0.004f;
+				last_bypass_ms = now;
+				apply_position_bypass(root_prim, dt, settings::movement::noclip::move_speed, root_pos);
+				const bool moving_now = read_bypass_keys().any;
+				if (moving_now != bypass_was_moving)
+				{
+					bypass_was_moving = moving_now;
+					dbg_log_throttled("bypassmove", 100, "BYPASS moving=%d", moving_now ? 1 : 0);
+				}
+			}
+			else if (bypass_gravity_zeroed)
+			{
+				try { rbx::humanoid_t::write_gravity(196.2f); } catch (...) {}
+				bypass_gravity_zeroed = false;
+				bypass_was_moving = false;
+				dbg_log("BYPASS off gravity=196.2");
 			}
 
 			// --- world-part experiment --------------------------------------
@@ -1025,8 +1124,9 @@ void movement::noclip::run()
 
 			// --- controller experiment --------------------------------------
 			scan_controller(ctrl, character, false);
-			const bool ctrl_allow = settings::movement::noclip::debug_controller_mode != 0
-				&& (settings::movement::noclip::enabled || settings::movement::flyhack::enabled);
+			const int ctrl_mode = settings::movement::noclip::controller_mode;
+			const bool ctrl_allow = ctrl_mode != 0
+				&& (effective || (settings::movement::flyhack::enabled && ctrl_mode == 1));
 			apply_controller_experiment(ctrl, ctrl_allow, counters);
 
 			// --- motion diagnostics -----------------------------------------

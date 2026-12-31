@@ -718,12 +718,24 @@ void Menu::DrawMenu()
                 ImGui::SameLine();
                 keybind::keybind_selector("##noclip_keybind", &settings::movement::noclip::keybind);
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Deepwoken noclip: clears CanCollide on every character BasePart each frame, like the client script.");
+                    ImGui::SetTooltip("Deepwoken noclip: clears CanCollide on every character BasePart each frame like the client script. Position bypass moves the root directly (camera-relative WASD/Space/Ctrl) because the physics controller still blocks flag-only noclip.");
                 if (settings::movement::noclip::enabled)
                 {
                     ImAdd::CheckBox("Collisions While Knocked##noclip", &settings::movement::noclip::collisions_while_knocked);
                     if (ImGui::IsItemHovered())
                         ImGui::SetTooltip("Restore collisions (walk/block normally) while K.O'd; noclip resumes when you get back up.");
+                    ImGui::Text("Noclip Movement");
+                    ImAdd::Combo("##noclip_move_mode", &settings::movement::noclip::move_mode,
+                        { "Position Bypass", "Flags Only (script parity)" });
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Position Bypass: direct root Primitive.Position writes from WASD/Space/Ctrl with gravity off and velocity zeroed. Flags Only: only clears CanCollide (still blocked by the movement controller).");
+                    if (settings::movement::noclip::move_mode == 0)
+                        ImAdd::SliderFloat("Noclip Speed", &settings::movement::noclip::move_speed, 4.0f, 200.0f, "%.0f studs/s");
+                    ImGui::Text("Noclip Controller");
+                    ImAdd::Combo("##noclip_ctrl_mode", &settings::movement::noclip::controller_mode,
+                        { "Off", "Force AirController", "Force GroundController" });
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Palantir/Project Rain parity: while noclip is active force ActiveController to AirController (default) or GroundController. Off leaves the game's controller alone.");
                 }
 
                 ImAdd::CheckBox("No Fall##deepwoken", &settings::movement::no_fall::enabled);
@@ -735,7 +747,7 @@ void Menu::DrawMenu()
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Write noclip diagnostics to nightfall-noclip-debug.log next to the exe: part counts, game flag resets, speed/snap-backs, controller layout.");
                 if (settings::movement::noclip::debug || settings::movement::noclip::enabled || settings::movement::noclip::debug_stealth_flags
-                    || settings::movement::noclip::debug_world_parts || settings::movement::noclip::debug_controller_mode != 0)
+                    || settings::movement::noclip::debug_world_parts)
                 {
                     const movement::noclip::debug_state_t ns = movement::noclip::debug_state();
                     ImGui::Text("char=%s active=%s knocked=%s", ns.character_valid ? "yes" : "no",
@@ -776,11 +788,8 @@ void Menu::DrawMenu()
                         ImGui::SetTooltip("Experiment: every 250 ms collect workspace BaseParts within radius and clear their CanCollide too. Restores them on disable or when they leave the radius.");
                     if (settings::movement::noclip::debug_world_parts)
                         ImAdd::SliderFloat("World Radius", &settings::movement::noclip::debug_world_radius, 4.0f, 160.0f, "%.0f studs");
-                    ImGui::Text("Controller Force");
-                    ImAdd::Combo("##noclip_ctrl_mode", &settings::movement::noclip::debug_controller_mode,
-                        { "Off", "Force AirController", "Force GroundController" });
                     if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("Experiment: scan ControllerManager for the slot holding GroundController/AirController and write it directly. Log shows CTRLWRITE/CTRLWRITEFAIL with offset and readback.");
+                        ImGui::SetTooltip("Scan ControllerManager for the slot holding GroundController/AirController and write it directly. Log shows CTRLWRITE/CTRLWRITEFAIL with offset and readback.");
                     if (ImAdd::Button("Reset Counters", ImVec2(0, 0)))
                         movement::noclip::debug_reset_counters();
                     ImGui::SameLine();

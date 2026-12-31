@@ -682,6 +682,57 @@ namespace
 		return false;
 	}
 
+	// ActiveAnimations (0x4c0) only holds one linked list; live runs show
+	// attack tracks often live in per-Animator holder fields discovered by the
+	// fallback collector (seed offsets 0x7e8/0x800/0x820/... or
+	// g_animator_cache entries), so list membership alone rejected every
+	// tracked swing as swing_canceled (listed=0) right after detect.
+	bool collect_tracks_from_source(std::uintptr_t animator, std::uintptr_t off,
+		std::vector<active_anim_t>& out, collect_stats_t* stats, bool vectors_only);
+
+	bool offset_tracks_contain(std::uint64_t animator, std::uintptr_t off, std::uint64_t track)
+	{
+		if (!off || off == Offsets::Instance::This)
+			return false;
+		std::vector<active_anim_t> tmp;
+		try
+		{
+			collect_tracks_from_source(static_cast<std::uintptr_t>(animator), off, tmp, nullptr, false);
+		}
+		catch (...)
+		{
+			return false;
+		}
+		for (const active_anim_t& a : tmp)
+			if (a.track == track)
+				return true;
+		return false;
+	}
+
+	// Liveness of a task track: present in the 0x4c0 linked list OR still
+	// reachable through an offset the fallback collector recorded for this
+	// Animator. Only when both say no is the track treated as canceled.
+	bool track_live_for_task(std::uint64_t animator, std::uint64_t track)
+	{
+		if (!animator || !track)
+			return true;
+		if (track_in_animator_list(animator, track))
+			return true;
+
+		const auto it = g_animator_cache.find(animator);
+		if (it == g_animator_cache.end())
+			return false;
+		if (it->second.best_off && offset_tracks_contain(animator, it->second.best_off, track))
+			return true;
+		for (std::uintptr_t e : it->second.extra_offs)
+			if (e && offset_tracks_contain(animator, e, track))
+				return true;
+		for (std::size_t i = 0; i < it->second.all_count && i < 32; ++i)
+			if (it->second.all_offs[i] && offset_tracks_contain(animator, it->second.all_offs[i], track))
+				return true;
+		return false;
+	}
+
 	std::uintptr_t find_animator_for_model(const rbx::instance_t& model)
 	{
 		if (!model.address)
@@ -5014,7 +5065,7 @@ namespace
 			const float tpos = memory->read<float>(
 				task.track + Offsets::AnimationTrack::TimePosition);
 			const bool listed = task.animator
-				? track_in_animator_list(task.animator, task.track) : true;
+				? track_live_for_task(task.animator, task.track) : true;
 			// Speed reads 0.000 mid-clip on live attack tracks; not a liveness
 			// signal. List membership + looped + playhead only.
 			if (!listed || looped || !std::isfinite(tpos) || tpos < -0.01f)
@@ -5563,7 +5614,7 @@ namespace
 					it->track + Offsets::AnimationTrack::Looped);
 				const float tpos = memory->read<float>(
 					it->track + Offsets::AnimationTrack::TimePosition);
-				const bool listed = track_in_animator_list(it->animator, it->track);
+				const bool listed = track_live_for_task(it->animator, it->track);
 				// Speed is NOT a liveness signal: live attack tracks read 0.000
 				// mid-clip (seen on every swing at tpos 0.159). Only list
 				// membership, looped, and a valid playhead decide.

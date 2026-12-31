@@ -158,13 +158,20 @@ namespace settings
 			inline bool collisions_while_knocked{ false };
 			inline int keybind{ 0 };
 
+			// Movement bypass: 0 = flags only (script parity), 1 = position
+			// bypass (camera-relative WASD/Space/Ctrl writes root position and
+			// zeroes velocity, gravity off while active).
+			inline int move_mode{ 1 };
+			inline float move_speed{ 32.0f };
+			// 0 off, 1 force AirController while noclip active, 2 force GroundController.
+			inline int controller_mode{ 1 };
+
 			// Noclip bypass lab (diagnostics + opt-in experiments).
 			inline bool debug{ false };
 			inline int debug_trace_ms{ 250 };
 			inline bool debug_stealth_flags{ false };   // also clear CanQuery/CanTouch per tick
 			inline bool debug_world_parts{ false };     // also clear nearby workspace parts
 			inline float debug_world_radius{ 24.0f };
-			inline int debug_controller_mode{ 0 };      // 0 off, 1 force AirController, 2 force GroundController
 		}
 
 

@@ -441,7 +441,9 @@ namespace config
 		write_bool(ss, "debug_stealth_flags", settings::movement::noclip::debug_stealth_flags);
 		write_bool(ss, "debug_world_parts", settings::movement::noclip::debug_world_parts);
 		write_float(ss, "debug_world_radius", settings::movement::noclip::debug_world_radius);
-		write_int(ss, "debug_controller_mode", settings::movement::noclip::debug_controller_mode);
+		write_int(ss, "controller_mode", settings::movement::noclip::controller_mode);
+		write_int(ss, "move_mode", settings::movement::noclip::move_mode);
+		write_float(ss, "move_speed", settings::movement::noclip::move_speed);
 		ss << "    },\n";
 		ss << "  },\n";
 
@@ -609,7 +611,9 @@ namespace config
 		settings::movement::noclip::debug_stealth_flags = false;
 		settings::movement::noclip::debug_world_parts = false;
 		settings::movement::noclip::debug_world_radius = 24.0f;
-		settings::movement::noclip::debug_controller_mode = 0;
+		settings::movement::noclip::controller_mode = 1;
+		settings::movement::noclip::move_mode = 1;
+		settings::movement::noclip::move_speed = 32.0f;
 
 
 
@@ -832,7 +836,10 @@ namespace config
 			settings::movement::noclip::debug_stealth_flags = read_bool(noclip_section, "debug_stealth_flags", settings::movement::noclip::debug_stealth_flags);
 			settings::movement::noclip::debug_world_parts = read_bool(noclip_section, "debug_world_parts", settings::movement::noclip::debug_world_parts);
 			settings::movement::noclip::debug_world_radius = read_float(noclip_section, "debug_world_radius", settings::movement::noclip::debug_world_radius);
-			settings::movement::noclip::debug_controller_mode = read_int(noclip_section, "debug_controller_mode", settings::movement::noclip::debug_controller_mode);
+			settings::movement::noclip::controller_mode = read_int(noclip_section, "controller_mode",
+				read_int(noclip_section, "debug_controller_mode", settings::movement::noclip::controller_mode));
+			settings::movement::noclip::move_mode = read_int(noclip_section, "move_mode", settings::movement::noclip::move_mode);
+			settings::movement::noclip::move_speed = read_float(noclip_section, "move_speed", settings::movement::noclip::move_speed);
 		}
 
 		if (!dw_combat_section.empty())
