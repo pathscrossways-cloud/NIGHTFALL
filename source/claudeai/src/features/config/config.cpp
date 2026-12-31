@@ -426,6 +426,11 @@ namespace config
 		ss << "    \"no_fall\": {\n";
 		write_bool(ss, "enabled", settings::movement::no_fall::enabled);
 		ss << "    },\n";
+		ss << "    \"noclip\": {\n";
+		write_bool(ss, "enabled", settings::movement::noclip::enabled);
+		write_bool(ss, "collisions_while_knocked", settings::movement::noclip::collisions_while_knocked);
+		write_int(ss, "keybind", settings::movement::noclip::keybind);
+		ss << "    },\n";
 		ss << "  },\n";
 
 		ss << "  \"deepwoken\": {\n";
@@ -580,6 +585,9 @@ namespace config
 		settings::movement::flyhack::activation_mode = 0; // toggle (Phase E default)
 
 		settings::movement::no_fall::enabled = false;
+		settings::movement::noclip::enabled = false;
+		settings::movement::noclip::collisions_while_knocked = false;
+		settings::movement::noclip::keybind = 0;
 
 
 
@@ -781,6 +789,14 @@ namespace config
 		if (!no_fall_section.empty())
 		{
 			settings::movement::no_fall::enabled = read_bool(no_fall_section, "enabled", settings::movement::no_fall::enabled);
+		}
+
+		std::string noclip_section = extract_section(movement_section, "noclip");
+		if (!noclip_section.empty())
+		{
+			settings::movement::noclip::enabled = read_bool(noclip_section, "enabled", settings::movement::noclip::enabled);
+			settings::movement::noclip::collisions_while_knocked = read_bool(noclip_section, "collisions_while_knocked", settings::movement::noclip::collisions_while_knocked);
+			settings::movement::noclip::keybind = read_int(noclip_section, "keybind", settings::movement::noclip::keybind);
 		}
 
 		if (!dw_combat_section.empty())

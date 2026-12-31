@@ -2,6 +2,7 @@
 
 #include "fly/fly.h"
 #include "speed/speed.h"
+#include "noclip/noclip.h"
 
 #include <thread>
 
@@ -9,4 +10,5 @@ void movement::run()
 {
 	std::thread(fly::run).detach();
 	std::thread(speed::run).detach();
+	std::thread(noclip::run).detach();
 }

@@ -713,6 +713,18 @@ void Menu::DrawMenu()
                 keybind::keybind_selector("##flyhack_keybind", &settings::movement::flyhack::keybind);
 
 
+                ImAdd::CheckBox("Noclip##deepwoken", &settings::movement::noclip::enabled);
+                ImGui::SameLine();
+                keybind::keybind_selector("##noclip_keybind", &settings::movement::noclip::keybind);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Deepwoken noclip: clears CanCollide on every character BasePart each frame, like the client script.");
+                if (settings::movement::noclip::enabled)
+                {
+                    ImAdd::CheckBox("Collisions While Knocked##noclip", &settings::movement::noclip::collisions_while_knocked);
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Restore collisions (walk/block normally) while K.O'd; noclip resumes when you get back up.");
+                }
+
                 ImAdd::CheckBox("No Fall##deepwoken", &settings::movement::no_fall::enabled);
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Deepwoken: clamps downward velocity so long falls do not build lethal impact speed.");

@@ -12,6 +12,11 @@ namespace movement
 		void run();
 	}
 
+	namespace noclip
+	{
+		void run();
+	}
+
 	
 	void run();
 }

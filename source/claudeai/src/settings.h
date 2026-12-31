@@ -145,6 +145,13 @@ namespace settings
 			inline bool enabled{ false };
 		}
 
+		namespace noclip
+		{
+			inline bool enabled{ false };
+			inline bool collisions_while_knocked{ false };
+			inline int keybind{ 0 };
+		}
+
 
 		namespace flyhack
 		{
