@@ -1,5 +1,5 @@
 {
-    "latest": "1.8.7",
+    "latest": "1.8.8",
     "asset": "",
-    "notes": "Noclip: Position Bypass (camera-relative WASD/Space/Ctrl root position writes, gravity off) because Deepwoken's movement controller blocks flag-only noclip + auto AirController force + PART flag debug. Auto Parry: fix swing_canceled false rejections (attack tracks live in fallback holder offsets, not the 0x4c0 list) so scheduled parries actually dispatch."
+    "notes": "Noclip: anchor root primitive while Position Bypass is active so the physics solver stops overwriting root position writes; BYPASSDIAG readback logging + anchor restore on disable/knock/character loss. Auto Parry: liveness now probes seed holder offsets (0x800 etc.) so fresh swings are no longer falsely skipped as swing_canceled."
 }

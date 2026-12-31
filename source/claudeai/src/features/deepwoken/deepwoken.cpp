@@ -719,6 +719,16 @@ namespace
 		if (track_in_animator_list(animator, track))
 			return true;
 
+		// Seed holders (0x800 etc.) are read every poll by the collector but
+		// are only promoted into the per-Animator cache on the 250ms dense
+		// scan. A swing that appears through a seed before that scan was
+		// therefore rejected as listed=0 on its very first tick. Probe the
+		// seeds directly so liveness matches what detection just read.
+		for (std::uintptr_t e : g_anim_seed_offs)
+			if (e && offset_tracks_contain(animator, e, track))
+				return true;
+		if (g_anim_discovered_off && offset_tracks_contain(animator, g_anim_discovered_off, track))
+			return true;
 		const auto it = g_animator_cache.find(animator);
 		if (it == g_animator_cache.end())
 			return false;

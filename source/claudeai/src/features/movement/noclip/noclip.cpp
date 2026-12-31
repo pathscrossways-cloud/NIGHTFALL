@@ -758,15 +758,35 @@ namespace
 		return keys;
 	}
 
-	void apply_position_bypass(std::uint64_t root_prim, float dt,
+	struct bypass_diag_t
+	{
+		math::vector3 dir{};
+		math::vector3 wrote{};
+		math::vector3 readback{};
+		bool cam{ false };
+	};
+
+	// Anchors the root primitive while the bypass is active: an anchored
+	// physics body is not integrated by Bullet, so raw Primitive::Position
+	// writes survive the step instead of being overwritten from the solver
+	// state (live log: forced AirController + position writes, root stayed
+	// pinned). Original flags are restored when the bypass turns off.
+	std::uint8_t anchor_bit()
+	{
+		return static_cast<std::uint8_t>(Offsets::PrimitiveFlags::Anchored);
+	}
+
+	bypass_diag_t apply_position_bypass(std::uint64_t root_prim, float dt,
 		float speed, const math::vector3& current_pos)
 	{
+		bypass_diag_t diag{};
 		if (!root_prim)
-			return;
+			return diag;
 		bypass_keys_t keys = read_bypass_keys();
 		math::vector3 next = current_pos;
 		if (keys.any && game::camera != 0)
 		{
+			diag.cam = true;
 			math::vector3 dir = keys.dir.normalized();
 			try
 			{
@@ -774,18 +794,22 @@ namespace
 				dir = rotation * dir;
 			}
 			catch (...) {}
+			diag.dir = dir;
 			const float clamped_speed = (std::clamp)(speed, 4.f, 400.f);
 			const float step = clamped_speed * dt;
 			next.x += dir.x * step;
 			next.y += dir.y * step;
 			next.z += dir.z * step;
 		}
+		diag.wrote = next;
 		try
 		{
 			memory->write<math::vector3>(root_prim + Offsets::Primitive::Position, next);
 			memory->write<math::vector3>(root_prim + Offsets::Primitive::AssemblyLinearVelocity, math::vector3{ 0.f, 0.f, 0.f });
+			diag.readback = memory->read<math::vector3>(root_prim + Offsets::Primitive::Position);
 		}
 		catch (...) {}
+		return diag;
 	}
 
 	void publish_snapshot(const movement::noclip::debug_state_t& snapshot)
@@ -865,6 +889,26 @@ void movement::noclip::run()
 	std::uint64_t last_bypass_ms = 0;
 	bool bypass_gravity_zeroed = false;
 	bool bypass_was_moving = false;
+	std::uint64_t bypass_anchored_prim = 0;
+	std::uint8_t bypass_anchored_orig_flags = 0;
+	bool bypass_anchored = false;
+	auto restore_bypass_anchor = [&]() {
+		if (!bypass_anchored_prim)
+			return;
+		try
+		{
+			memory->write<std::uint8_t>(
+				bypass_anchored_prim + Offsets::Primitive::Flags,
+				bypass_anchored_orig_flags);
+			dbg_log("BYPASS anchor=0 prim=0x%llx flags=0x%02x",
+				static_cast<unsigned long long>(bypass_anchored_prim),
+				static_cast<unsigned>(bypass_anchored_orig_flags));
+		}
+		catch (...) {}
+		bypass_anchored_prim = 0;
+		bypass_anchored_orig_flags = 0;
+		bypass_anchored = false;
+	};
 
 	// Root motion tracking for snap-back detection.
 	bool have_prev_motion = false;
@@ -1075,24 +1119,63 @@ void movement::noclip::run()
 					bypass_was_moving = false;
 					dbg_log("BYPASS mode=position speed=%.1f gravity=0", settings::movement::noclip::move_speed);
 				}
+				// Pin the root body so the physics solver cannot overwrite
+				// the position we write this tick.
+				try
+				{
+					const std::uint8_t rf = memory->read<std::uint8_t>(
+						root_prim + Offsets::Primitive::Flags);
+					if (bypass_anchored_prim != root_prim)
+					{
+						restore_bypass_anchor();
+						bypass_anchored_prim = root_prim;
+						bypass_anchored_orig_flags = rf;
+					}
+					if (!(rf & anchor_bit()))
+					{
+						const std::uint8_t next_rf =
+							static_cast<std::uint8_t>(rf | anchor_bit());
+						memory->write<std::uint8_t>(
+							root_prim + Offsets::Primitive::Flags, next_rf);
+						const std::uint8_t rb = memory->read<std::uint8_t>(
+							root_prim + Offsets::Primitive::Flags);
+						bypass_anchored = (rb & anchor_bit()) != 0;
+						dbg_log("BYPASS anchor=1 prim=0x%llx flags=0x%02x->0x%02x readback=0x%02x",
+							static_cast<unsigned long long>(root_prim),
+							static_cast<unsigned>(rf), static_cast<unsigned>(next_rf),
+							static_cast<unsigned>(rb));
+					}
+				}
+				catch (...) {}
 				const float dt = (last_bypass_ms != 0 && now > last_bypass_ms)
 					? (std::min)(0.05f, static_cast<float>(now - last_bypass_ms) / 1000.f)
 					: 0.004f;
 				last_bypass_ms = now;
-				apply_position_bypass(root_prim, dt, settings::movement::noclip::move_speed, root_pos);
+				const bypass_diag_t bd = apply_position_bypass(
+					root_prim, dt, settings::movement::noclip::move_speed, root_pos);
 				const bool moving_now = read_bypass_keys().any;
 				if (moving_now != bypass_was_moving)
 				{
 					bypass_was_moving = moving_now;
 					dbg_log_throttled("bypassmove", 100, "BYPASS moving=%d", moving_now ? 1 : 0);
 				}
+				dbg_log_throttled("bypassdiag", 150,
+					"BYPASSDIAG cam=%d dir=(%.2f,%.2f,%.2f) wrote=(%.2f,%.2f,%.2f) readback=(%.2f,%.2f,%.2f) anchored=%d",
+					bd.cam ? 1 : 0, bd.dir.x, bd.dir.y, bd.dir.z,
+					bd.wrote.x, bd.wrote.y, bd.wrote.z,
+					bd.readback.x, bd.readback.y, bd.readback.z,
+					bypass_anchored ? 1 : 0);
 			}
-			else if (bypass_gravity_zeroed)
+			else
 			{
-				try { rbx::humanoid_t::write_gravity(196.2f); } catch (...) {}
-				bypass_gravity_zeroed = false;
-				bypass_was_moving = false;
-				dbg_log("BYPASS off gravity=196.2");
+				if (bypass_gravity_zeroed || bypass_anchored_prim)
+				{
+					restore_bypass_anchor();
+					try { rbx::humanoid_t::write_gravity(196.2f); } catch (...) {}
+					bypass_gravity_zeroed = false;
+					bypass_was_moving = false;
+					dbg_log("BYPASS off gravity=196.2");
+				}
 			}
 
 			// --- world-part experiment --------------------------------------
@@ -1295,6 +1378,13 @@ void movement::noclip::run()
 				restore_world_parts(world_parts);
 				world_parts.clear();
 				world_active = false;
+			}
+			restore_bypass_anchor();
+			if (bypass_gravity_zeroed)
+			{
+				try { rbx::humanoid_t::write_gravity(196.2f); } catch (...) {}
+				bypass_gravity_zeroed = false;
+				bypass_was_moving = false;
 			}
 			std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		}
