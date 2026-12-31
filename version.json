@@ -1,5 +1,5 @@
 {
-    "latest": "1.8.5",
+    "latest": "1.8.6",
     "asset": "",
-    "notes": "New Deepwoken-style Noclip: walks every BasePart descendant of the local character (nested parts included), clears CanCollide each frame like the client scripts, optional Collisions While Knocked restore, keybind sync."
+    "notes": "No Fog + Fullbright (Palantir parity: FogStart/FogEnd 9e9, Atmosphere cleared; Ambient/Outdoor/Brightness/Exposure from FullBrightLevel) and a Noclip bypass lab: debug log + live panel (flag resets, verify fails, speed, snap-backs, humanoid/controller state), opt-in Clear CanQuery/CanTouch, Clear Nearby World Parts, and direct ControllerManager ActiveController force."
 }

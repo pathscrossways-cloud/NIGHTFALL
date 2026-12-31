@@ -232,6 +232,7 @@
     <ClCompile Include="src\features\movement\fly\fly.cpp" />
     <ClCompile Include="src\features\movement\movement.cpp" />
     <ClCompile Include="src\features\movement\speed\speed.cpp" />
+    <ClCompile Include="src\features\lighting\lighting.cpp" />
     <ClCompile Include="src\features\movement\noclip\noclip.cpp" />
     <ClCompile Include="src\features\exploits\headless\headless.cpp" />
     <ClCompile Include="src\features\exploits\korblox\korblox.cpp" />
@@ -394,6 +395,7 @@
     <ClInclude Include="src\gamesupport\gamesupport.h" />
     <ClInclude Include="src\features\avatarmanager\avatarmanager.h" />
     <ClInclude Include="src\features\movement\fly\fly.h" />
+    <ClInclude Include="src\features\lighting\lighting.h" />
     <ClInclude Include="src\features\movement\noclip\noclip.h" />
     <ClInclude Include="src\features\movement\movement.h" />
     <ClInclude Include="src\features\movement\speed\speed.h" />

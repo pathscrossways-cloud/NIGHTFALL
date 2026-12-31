@@ -496,6 +496,7 @@ int main(int argc, char** argv)
 
     std::thread(AutoRescanHandler).detach();
     std::thread(movement::run).detach();
+    std::thread(lighting::run).detach();
     std::thread(exploits::headless::run).detach();
     std::thread(exploits::korblox::run).detach();
     std::thread(deepwoken::run).detach();

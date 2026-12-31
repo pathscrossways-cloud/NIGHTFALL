@@ -129,6 +129,13 @@ namespace settings
 
 	}
 
+	namespace lighting
+	{
+		inline bool no_fog{ false };
+		inline bool fullbright{ false };
+		inline float fullbright_level{ 5.0f }; // Palantir FullBrightLevel, clamped 0..10
+	}
+
 	namespace movement
 	{
 		namespace speedhack
@@ -150,6 +157,14 @@ namespace settings
 			inline bool enabled{ false };
 			inline bool collisions_while_knocked{ false };
 			inline int keybind{ 0 };
+
+			// Noclip bypass lab (diagnostics + opt-in experiments).
+			inline bool debug{ false };
+			inline int debug_trace_ms{ 250 };
+			inline bool debug_stealth_flags{ false };   // also clear CanQuery/CanTouch per tick
+			inline bool debug_world_parts{ false };     // also clear nearby workspace parts
+			inline float debug_world_radius{ 24.0f };
+			inline int debug_controller_mode{ 0 };      // 0 off, 1 force AirController, 2 force GroundController
 		}
 
 

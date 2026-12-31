@@ -19,6 +19,7 @@
 #include <gamesupport/gamesupport.h>
 #include <menu/keybind/keybind.h>
 #include <features/deepwoken/deepwoken.h>
+#include <features/movement/noclip/noclip.h>
 #include <features/config/config.h>
 #include <memory/memory.h>
 #include <game/game.h>
@@ -729,6 +730,69 @@ void Menu::DrawMenu()
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Deepwoken: clamps downward velocity so long falls do not build lethal impact speed.");
 
+                // --- Noclip bypass lab -----------------------------------
+                ImAdd::CheckBox("Noclip Debug##noclip", &settings::movement::noclip::debug);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Write noclip diagnostics to nightfall-noclip-debug.log next to the exe: part counts, game flag resets, speed/snap-backs, controller layout.");
+                if (settings::movement::noclip::debug || settings::movement::noclip::enabled || settings::movement::noclip::debug_stealth_flags
+                    || settings::movement::noclip::debug_world_parts || settings::movement::noclip::debug_controller_mode != 0)
+                {
+                    const movement::noclip::debug_state_t ns = movement::noclip::debug_state();
+                    ImGui::Text("char=%s active=%s knocked=%s", ns.character_valid ? "yes" : "no",
+                        ns.active ? "yes" : "no", ns.knocked ? "yes" : "no");
+                    ImGui::Text("parts=%u collide_set=%u orig_collide=%u", ns.tracked_parts, ns.parts_collide_set, ns.parts_original_collide);
+                    ImGui::Text("clears/s=%u resets/s=%u total=%llu flag_resets=%llu verify_fails=%llu",
+                        ns.clears_per_sec, ns.resets_per_sec,
+                        static_cast<unsigned long long>(ns.clears_total),
+                        static_cast<unsigned long long>(ns.resets_total),
+                        static_cast<unsigned long long>(ns.verify_fails));
+                    ImGui::Text("speed=%.1f max=%.1f fast_ticks=%llu snapbacks=%llu",
+                        ns.speed, ns.max_speed,
+                        static_cast<unsigned long long>(ns.fast_ticks),
+                        static_cast<unsigned long long>(ns.snapbacks));
+                    ImGui::Text("pos=(%.1f, %.1f, %.1f) vel=(%.1f, %.1f, %.1f)",
+                        ns.pos_x, ns.pos_y, ns.pos_z, ns.vel_x, ns.vel_y, ns.vel_z);
+                    ImGui::Text("state=%u/%u platform=%d hip=%.2f walk=%.1f hp=%.1f",
+                        static_cast<unsigned>(ns.humanoid_state), static_cast<unsigned>(ns.humanoid_state_id),
+                        ns.platform_stand ? 1 : 0, ns.hip_height, ns.walkspeed, ns.health);
+                    ImGui::Text("world parts=%u clears=%llu resets=%u visits=%llu",
+                        ns.world_tracked, static_cast<unsigned long long>(ns.world_clears),
+                        ns.world_resets, static_cast<unsigned long long>(ns.world_scan_visits));
+                    ImGui::Text("ctrl mgr=0x%llX off=0x%X matches=%u val=0x%llX forced=%d w=%u fail=%u",
+                        static_cast<unsigned long long>(ns.controller_manager), ns.controller_offset,
+                        ns.controller_matches, static_cast<unsigned long long>(ns.controller_value),
+                        ns.controller_forced ? 1 : 0, ns.controller_writes, ns.controller_write_fails);
+                    ImGui::Text("ctrl air=0x%llX ground=0x%llX sensor=0x%llX",
+                        static_cast<unsigned long long>(ns.air_controller),
+                        static_cast<unsigned long long>(ns.ground_controller),
+                        static_cast<unsigned long long>(ns.ground_sensor));
+
+                    ImAdd::SliderInt("Debug Trace Ms", &settings::movement::noclip::debug_trace_ms, 50, 2000, "%d ms");
+                    ImAdd::CheckBox("Clear CanQuery/CanTouch", &settings::movement::noclip::debug_stealth_flags);
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Experiment: also strip CanQuery/CanTouch from character parts. Off = only CanCollide (script parity).");
+                    ImAdd::CheckBox("Clear Nearby World Parts", &settings::movement::noclip::debug_world_parts);
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Experiment: every 250 ms collect workspace BaseParts within radius and clear their CanCollide too. Restores them on disable or when they leave the radius.");
+                    if (settings::movement::noclip::debug_world_parts)
+                        ImAdd::SliderFloat("World Radius", &settings::movement::noclip::debug_world_radius, 4.0f, 160.0f, "%.0f studs");
+                    ImGui::Text("Controller Force");
+                    ImAdd::Combo("##noclip_ctrl_mode", &settings::movement::noclip::debug_controller_mode,
+                        { "Off", "Force AirController", "Force GroundController" });
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Experiment: scan ControllerManager for the slot holding GroundController/AirController and write it directly. Log shows CTRLWRITE/CTRLWRITEFAIL with offset and readback.");
+                    if (ImAdd::Button("Reset Counters", ImVec2(0, 0)))
+                        movement::noclip::debug_reset_counters();
+                    ImGui::SameLine();
+                    if (ImAdd::Button("Dump Now", ImVec2(0, 0)))
+                        movement::noclip::debug_dump_now();
+                    ImGui::SameLine();
+                    if (ImAdd::Button("Open Log", ImVec2(0, 0)))
+                        ShellExecuteA(nullptr, "open", movement::noclip::debug_log_path().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    if (!settings::movement::noclip::debug)
+                        ImGui::TextDisabled("Enable Noclip Debug to write the log.");
+                }
+
                 if (settings::movement::speedhack::enabled)
                 {
                     ImGui::Text("Speed Mode");
@@ -763,6 +827,16 @@ void Menu::DrawMenu()
                 // ESP / ESP Settings, formerly the three subtabs of one
                 // tabbed child. Control bodies below are verbatim.
                 {
+                    section_header("Lighting");
+                    ImAdd::CheckBox("No Fog##lighting", &settings::lighting::no_fog);
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Palantir NoFog: pushes FogStart/FogEnd to 9e9 and zeroes Atmosphere Density/Haze/Glare. Re-applied every tick because Deepwoken tweens Lighting.");
+                    ImAdd::CheckBox("Fullbright##lighting", &settings::lighting::fullbright);
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Palantir FullBright: Ambient/OutdoorAmbient gray, Brightness = level, ExposureCompensation = level * 0.15.");
+                    if (settings::lighting::fullbright)
+                        ImAdd::SliderFloat("Fullbright Level", &settings::lighting::fullbright_level, 0.0f, 10.0f, "%.1f");
+
                     section_header("Enemy ESP");
                     {
                             if (game::is_murder_mystery_2)

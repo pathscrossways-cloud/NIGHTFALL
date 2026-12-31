@@ -408,6 +408,12 @@ namespace config
 		write_float(ss, "fade_out_speed", settings::visuals::fade_out_speed);
 		ss << "  },\n";
 
+		ss << "  \"lighting\": {\n";
+		write_bool(ss, "no_fog", settings::lighting::no_fog);
+		write_bool(ss, "fullbright", settings::lighting::fullbright);
+		write_float(ss, "fullbright_level", settings::lighting::fullbright_level);
+		ss << "  },\n";
+
 		ss << "  \"movement\": {\n";
 		ss << "    \"speedhack\": {\n";
 		write_bool(ss, "enabled", settings::movement::speedhack::enabled);
@@ -430,6 +436,12 @@ namespace config
 		write_bool(ss, "enabled", settings::movement::noclip::enabled);
 		write_bool(ss, "collisions_while_knocked", settings::movement::noclip::collisions_while_knocked);
 		write_int(ss, "keybind", settings::movement::noclip::keybind);
+		write_bool(ss, "debug", settings::movement::noclip::debug);
+		write_int(ss, "debug_trace_ms", settings::movement::noclip::debug_trace_ms);
+		write_bool(ss, "debug_stealth_flags", settings::movement::noclip::debug_stealth_flags);
+		write_bool(ss, "debug_world_parts", settings::movement::noclip::debug_world_parts);
+		write_float(ss, "debug_world_radius", settings::movement::noclip::debug_world_radius);
+		write_int(ss, "debug_controller_mode", settings::movement::noclip::debug_controller_mode);
 		ss << "    },\n";
 		ss << "  },\n";
 
@@ -584,10 +596,20 @@ namespace config
 		settings::movement::flyhack::keybind = 0;
 		settings::movement::flyhack::activation_mode = 0; // toggle (Phase E default)
 
+		settings::lighting::no_fog = false;
+		settings::lighting::fullbright = false;
+		settings::lighting::fullbright_level = 5.0f;
+
 		settings::movement::no_fall::enabled = false;
 		settings::movement::noclip::enabled = false;
 		settings::movement::noclip::collisions_while_knocked = false;
 		settings::movement::noclip::keybind = 0;
+		settings::movement::noclip::debug = false;
+		settings::movement::noclip::debug_trace_ms = 250;
+		settings::movement::noclip::debug_stealth_flags = false;
+		settings::movement::noclip::debug_world_parts = false;
+		settings::movement::noclip::debug_world_radius = 24.0f;
+		settings::movement::noclip::debug_controller_mode = 0;
 
 
 
@@ -665,6 +687,7 @@ namespace config
 
 		std::string menu_section = extract_section(json, "menu");
 		std::string visuals_section = extract_section(json, "visuals");
+		std::string lighting_section = extract_section(json, "lighting");
 		std::string movement_section = extract_section(json, "movement");
 		std::string deepwoken_section = extract_section(json, "deepwoken");
 
@@ -767,6 +790,13 @@ namespace config
 			settings::visuals::fade_out_speed = read_float(visuals_section, "fade_out_speed", settings::visuals::fade_out_speed);
 		}
 
+		if (!lighting_section.empty())
+		{
+			settings::lighting::no_fog = read_bool(lighting_section, "no_fog", settings::lighting::no_fog);
+			settings::lighting::fullbright = read_bool(lighting_section, "fullbright", settings::lighting::fullbright);
+			settings::lighting::fullbright_level = read_float(lighting_section, "fullbright_level", settings::lighting::fullbright_level);
+		}
+
 		if (!speedhack_section.empty())
 		{
 			settings::movement::speedhack::enabled = read_bool(speedhack_section, "enabled", settings::movement::speedhack::enabled);
@@ -797,6 +827,12 @@ namespace config
 			settings::movement::noclip::enabled = read_bool(noclip_section, "enabled", settings::movement::noclip::enabled);
 			settings::movement::noclip::collisions_while_knocked = read_bool(noclip_section, "collisions_while_knocked", settings::movement::noclip::collisions_while_knocked);
 			settings::movement::noclip::keybind = read_int(noclip_section, "keybind", settings::movement::noclip::keybind);
+			settings::movement::noclip::debug = read_bool(noclip_section, "debug", settings::movement::noclip::debug);
+			settings::movement::noclip::debug_trace_ms = read_int(noclip_section, "debug_trace_ms", settings::movement::noclip::debug_trace_ms);
+			settings::movement::noclip::debug_stealth_flags = read_bool(noclip_section, "debug_stealth_flags", settings::movement::noclip::debug_stealth_flags);
+			settings::movement::noclip::debug_world_parts = read_bool(noclip_section, "debug_world_parts", settings::movement::noclip::debug_world_parts);
+			settings::movement::noclip::debug_world_radius = read_float(noclip_section, "debug_world_radius", settings::movement::noclip::debug_world_radius);
+			settings::movement::noclip::debug_controller_mode = read_int(noclip_section, "debug_controller_mode", settings::movement::noclip::debug_controller_mode);
 		}
 
 		if (!dw_combat_section.empty())

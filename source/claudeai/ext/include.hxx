@@ -8,6 +8,7 @@
 #include <render/render.h>
 #include <settings.h>
 #include <features/movement/movement.h>
+#include <features/lighting/lighting.h>
 #include <features/exploits/headless/headless.h>
 #include <features/exploits/korblox/korblox.h>
 #include "../src/menu/menu.h"

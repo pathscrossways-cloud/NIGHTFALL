@@ -111,6 +111,9 @@
     <ClCompile Include="src\features\movement\fly\fly.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="src\features\lighting\lighting.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="src\features\movement\noclip\noclip.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -471,6 +474,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\features\movement\fly\fly.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\features\lighting\lighting.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="src\features\movement\noclip\noclip.h">
