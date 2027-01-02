@@ -16,7 +16,10 @@ What it does, in order:
      downgraded by a Release download, and SelfUpdate fetches newer builds
      on launch. Only when no repo-root exe exists does it download the
      latest Release NIGHTFALL.exe straight to the repo root (via gh release
-     download, or a direct releases/latest/download URL). Only if that also
+     download, or a direct releases/latest/download URL using the origin
+     remote slug or the canonical pathscrossways-cloud/NIGHTFALL repo when
+     the tree has no .git, e.g. a downloaded ZIP). Downloads are validated
+     as a PE executable before replacing NIGHTFALL.exe. Only if that also
      fails does it build Release x64 from source (MSBuild discovered via
      vswhere / common VS2022 paths) into a temp staging folder, copy the
      exe to the repo root, and delete the staged copy. A stale

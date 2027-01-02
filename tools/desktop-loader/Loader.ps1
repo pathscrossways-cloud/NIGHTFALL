@@ -168,22 +168,65 @@ else
     }
     if (-not $downloadedLatest)
     {
-        # Fallback without gh: derive owner/repo from the origin remote and
-        # fetch the release asset directly.
+        # Fallback without gh: derive owner/repo from the origin remote, or
+        # use the canonical repo slug when this tree has no .git (a downloaded
+        # repo archive has no origin remote, which used to dead-end here).
+        $defaultSlug = 'pathscrossways-cloud/NIGHTFALL'
+        $slug = $null
+        try
+        {
+            $remote = (& git -C $repoRoot remote get-url origin 2>$null)
+            if ($remote -match 'github\.com[:/]([^/]+)/([^/\s]+?)(?:\.git)?\s*$') { $slug = "$($Matches[1])/$($Matches[2])" }
+        }
+        catch { }
+        if (-not $slug)
+        {
+            $slug = $defaultSlug
+            Write-Log "no origin remote - using canonical repo $slug"
+        }
+        $url = "https://github.com/$slug/releases/latest/download/NIGHTFALL.exe"
+        $dlTmp = Join-Path $env:TEMP 'nightfall-loader-download.exe'
         try
         {
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            $remote = (& git -C $repoRoot remote get-url origin 2>$null)
-            $slug = $null
-            if ($remote -match 'github\.com[:/]([^/]+)/([^/\s]+?)(?:\.git)?\s*$') { $slug = "$($Matches[1])/$($Matches[2])" }
-            if ($slug)
+            Remove-Item -LiteralPath $dlTmp -Force -ErrorAction SilentlyContinue
+            Write-Log "downloading $url"
+            try
             {
-                $url = "https://github.com/$slug/releases/latest/download/NIGHTFALL.exe"
-                Write-Log "downloading $url"
-                Invoke-WebRequest -Uri $url -OutFile $repoExe -UseBasicParsing
-                $downloadedLatest = Test-Path $repoExe
+                Invoke-WebRequest -Uri $url -OutFile $dlTmp -UseBasicParsing
             }
-            else { Write-Log "could not derive GitHub slug from origin remote" }
+            catch
+            {
+                Write-Log "Invoke-WebRequest failed: $($_.Exception.Message) - trying curl.exe"
+                $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+                if ($curl)
+                {
+                    & $curl.Source -L -sS --fail -o $dlTmp $url 2>&1 | ForEach-Object { Write-Log "curl: $_" }
+                }
+                else { throw }
+            }
+            if (Test-Path -LiteralPath $dlTmp)
+            {
+                $len = (Get-Item -LiteralPath $dlTmp).Length
+                $isPe = $false
+                if ($len -gt 100000)
+                {
+                    $fs = [System.IO.File]::OpenRead($dlTmp)
+                    try
+                    {
+                        $magic = New-Object byte[] 2
+                        [void]$fs.Read($magic, 0, 2)
+                        $isPe = ($magic[0] -eq 0x4D -and $magic[1] -eq 0x5A)
+                    }
+                    finally { $fs.Close() }
+                }
+                if ($isPe)
+                {
+                    Move-Item -LiteralPath $dlTmp -Destination $repoExe -Force
+                    $downloadedLatest = $true
+                }
+                else { Write-Log "downloaded file invalid (bytes=$len pe=$isPe)" }
+            }
         }
         catch { Write-Log "release download failed: $($_.Exception.Message)" }
     }
